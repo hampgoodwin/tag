@@ -10,23 +10,29 @@ fn main() {
             }),
             ..default()
         }))
+        .init_state::<AppState>()
+        .add_sub_state::<PlayState>()
         .insert_resource(ClearColor(Color::srgb(0.05, 0.07, 0.10)))
         .insert_resource(ArenaBounds {
             half_size: Vec2::new(ARENA_WIDTH * 0.5, ARENA_HEIGHT * 0.5),
         })
+        .init_resource::<MatchOutcome>()
+        .add_message::<CollisionMessage>()
+        .add_systems(Startup, setup_camera)
+        .add_systems(OnEnter(AppState::MainMenu), spawn_main_menu)
+        .insert_resource(RoundPhase::new_active())
         .add_systems(
-            Startup,
+            OnEnter(AppState::Playing),
             (
-                setup_camera,
+                reset_match_resources,
                 spawn_arena,
                 spawn_player,
                 spawn_npcs,
-                spawn_hub,
+                spawn_hud,
             ),
         )
-        .add_message::<CollisionMessage>()
-        .insert_resource(RoundPhase::new_active())
-        .init_resource::<MatchOutcome>()
+        .add_systems(OnEnter(PlayState::Paused), spawn_pause_menu)
+        .add_systems(OnEnter(AppState::GameOver), spawn_game_over_menu)
         .add_systems(
             FixedUpdate,
             (
@@ -39,9 +45,14 @@ fn main() {
                 handle_tag_transfers,
                 update_round_phase,
             )
-                .chain(),
+                .chain()
+                .run_if(in_state(PlayState::Running)),
         )
-        .add_systems(Update, (sync_character_colors, update_hud))
+        .add_systems(
+            Update,
+            (toggle_pause_on_escape, sync_character_colors, update_hud)
+                .run_if(in_state(AppState::Playing)),
+        )
         .run();
 }
 
@@ -67,6 +78,7 @@ fn spawn_arena(mut commands: Commands, arena: Res<ArenaBounds>) {
 
     // Open Arena Floor (z=0.0)
     commands.spawn((
+        DespawnOnExit(AppState::Playing),
         Sprite::from_color(Color::srgb(0.11, 0.14, 0.19), full_size),
         Transform::from_xyz(0.0, 0.0, 0.0),
     ));
@@ -129,6 +141,7 @@ pub struct Collider {
 // Spawn players system
 fn spawn_player(mut commands: Commands) {
     commands.spawn((
+        DespawnOnExit(AppState::Playing),
         Character,
         Player,
         Sprite::from_color(Color::srgb(0.30, 0.67, 0.97), Vec2::splat(CHARACTER_SIZE)),
@@ -225,6 +238,7 @@ fn spawn_npcs(mut commands: Commands) {
         let initial_dirs = Vec2::from_angle(angle + 1.2);
 
         let mut entity_cmds = commands.spawn((
+            DespawnOnExit(AppState::Playing),
             Character,
             Npc,
             Sprite::from_color(npc_color, Vec2::splat(CHARACTER_SIZE)),
@@ -503,6 +517,7 @@ fn update_round_phase(
     time: Res<Time>,
     mut phase: ResMut<RoundPhase>,
     mut outcome: ResMut<MatchOutcome>,
+    mut next_app_state: ResMut<NextState<AppState>>,
     characters: Query<(Entity, Option<&Player>, Option<&IsIt>), With<Character>>,
 ) {
     if *outcome != MatchOutcome::Ongoing {
@@ -524,7 +539,7 @@ fn update_round_phase(
 
                 if was_player.is_some() {
                     *outcome = MatchOutcome::PlayerEliminated;
-                    println!("GAME OVER - You were eliminated!");
+                    next_app_state.set(AppState::GameOver);
                     return;
                 }
 
@@ -536,7 +551,7 @@ fn update_round_phase(
 
                 if survivors.len() <= 1 {
                     *outcome = MatchOutcome::PlayerWon;
-                    println!("GAME OVER - You won!");
+                    next_app_state.set(AppState::GameOver);
                     return;
                 }
 
@@ -577,8 +592,9 @@ pub struct HudTimerText;
 #[derive(Component)]
 pub struct HudSurvivorsText;
 
-fn spawn_hub(mut commands: Commands) {
+fn spawn_hud(mut commands: Commands) {
     commands.spawn((
+        DespawnOnExit(AppState::Playing),
         Node {
             position_type: PositionType::Absolute,
             top: Val::Px(10.0),
@@ -664,4 +680,219 @@ fn update_hud(
             }
         }
     }
+}
+
+// States
+
+#[derive(States, Default, Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum AppState {
+    #[default]
+    MainMenu,
+    Playing,
+    GameOver,
+}
+
+#[derive(SubStates, Default, Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[source(AppState = AppState::Playing)]
+pub enum PlayState {
+    #[default]
+    Running,
+    Paused,
+}
+
+fn reset_match_resources(mut commands: Commands) {
+    commands.insert_resource(RoundPhase::new_active());
+    commands.insert_resource(MatchOutcome::Ongoing);
+}
+
+const BTN_BG: Color = Color::srgb(0.14, 0.18, 0.25);
+const BTN_HOVER_BG: Color = Color::srgb(0.24, 0.30, 0.42);
+const BTN_BORDER: Color = Color::srgb(0.35, 0.43, 0.56);
+
+fn style_button_hover(entity_cmds: &mut EntityCommands) {
+    entity_cmds
+        .observe(
+            |enter: On<PointerEnter>, mut bgs: Query<&mut BackgroundColor>| {
+                if let Ok(mut bg) = bgs.get_mut(enter.entity) {
+                    bg.0 = BTN_HOVER_BG;
+                }
+            },
+        )
+        .observe(
+            |leave: On<PointerLeave>, mut bgs: Query<&mut BackgroundColor>| {
+                if let Ok(mut bg) = bgs.get_mut(leave.entity) {
+                    bg.0 = BTN_BG;
+                }
+            },
+        );
+}
+
+fn button_bundle(label: impl Into<String>) -> impl Bundle {
+    (
+        Node {
+            width: Val::Px(220.0),
+            height: Val::Px(48.0),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            border: UiRect::all(Val::Px(1.5)),
+            border_radius: BorderRadius::all(Val::Px(8.0)),
+            ..default()
+        },
+        BackgroundColor(BTN_BG),
+        BorderColor::all(BTN_BORDER),
+        children![(
+            Text::new(label),
+            TextFont::from_font_size(18.0),
+            TextColor(Color::srgb(0.95, 0.97, 1.0)),
+            Pickable::IGNORE,
+        )],
+    )
+}
+
+fn spawn_main_menu(mut commands: Commands) {
+    let root = commands
+        .spawn((
+            DespawnOnExit(AppState::Playing),
+            Node { ..default() },
+            BackgroundColor(Color::srgb(0.05, 0.07, 0.10)),
+            children![
+                (
+                    Text::new("TAG"),
+                    TextFont::from_font_size(52.0),
+                    TextColor(Color::srgb(0.97, 0.51, 0.40))
+                ),
+                (
+                    Text::new("WASD / Arrows to move (1.2x speed) * Avoid holding IT > 10s"),
+                    TextFont::from_font_size(15.0),
+                    TextColor(Color::srgb(0.55, 0.60, 0.68))
+                )
+            ],
+        ))
+        .id();
+
+    let mut start_btn = commands.spawn((ChildOf(root), button_bundle("Start")));
+    style_button_hover(&mut start_btn);
+    start_btn.observe(
+        |click: On<PointerClick>, mut next_state: ResMut<NextState<AppState>>| {
+            if click.button == PointerButton::Primary {
+                next_state.set(AppState::Playing);
+            }
+        },
+    );
+}
+
+fn toggle_pause_on_escape(
+    keyboard: Res<ButtonInput<KeyCode>>,
+    play_state: Res<State<PlayState>>,
+    mut next_play_state: ResMut<NextState<PlayState>>,
+) {
+    if keyboard.just_pressed(KeyCode::Escape) {
+        match play_state.get() {
+            PlayState::Running => next_play_state.set(PlayState::Paused),
+            PlayState::Paused => next_play_state.set(PlayState::Running),
+        }
+    };
+}
+
+fn spawn_pause_menu(mut commands: Commands) {
+    let root = commands
+        .spawn((
+            DespawnOnExit(PlayState::Paused),
+            GlobalZIndex(10), // Guarantees the pause backdrop renders above the HUD
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                flex_direction: FlexDirection::Column,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                row_gap: Val::Px(14.0),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.03, 0.04, 0.07, 0.78)),
+            children![
+                (
+                    Text::new("PAUSED"),
+                    TextFont::from_font_size(38.0),
+                    TextColor(Color::srgb(0.95, 0.97, 1.0)),
+                ),
+                (
+                    Text::new("Press Esc to resume"),
+                    TextFont::from_font_size(14.0),
+                    TextColor(Color::srgb(0.55, 0.62, 0.70)),
+                ),
+            ],
+        ))
+        .id();
+
+    let mut restart_btn = commands.spawn((ChildOf(root), button_bundle("Restart")));
+    style_button_hover(&mut restart_btn);
+    restart_btn.observe(
+        |click: On<PointerClick>,
+         mut next_play: ResMut<NextState<PlayState>>,
+         mut next_app: ResMut<NextState<AppState>>| {
+            if click.button == PointerButton::Primary {
+                next_play.set(PlayState::Running);
+                next_app.set(AppState::Playing);
+            }
+        },
+    );
+
+    let mut quit_btn = commands.spawn((ChildOf(root), button_bundle("Quit")));
+    style_button_hover(&mut quit_btn);
+    quit_btn.observe(
+        |click: On<PointerClick>, mut exit: MessageWriter<AppExit>| {
+            if click.button == PointerButton::Primary {
+                exit.write(AppExit::Success);
+            }
+        },
+    );
+}
+
+fn spawn_game_over_menu(mut commands: Commands, outcome: Res<MatchOutcome>) {
+    let (headline, headline_color) = match *outcome {
+        MatchOutcome::PlayerWon => ("VICTORY!", Color::srgb(0.25, 0.86, 0.48)),
+        _ => ("GAME OVER — ELIMINATED", Color::srgb(0.97, 0.34, 0.30)),
+    };
+
+    let root = commands
+        .spawn((
+            DespawnOnExit(AppState::GameOver),
+            Node {
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                flex_direction: FlexDirection::Column,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                row_gap: Val::Px(16.0),
+                ..default()
+            },
+            BackgroundColor(Color::srgb(0.05, 0.07, 0.10)),
+            children![(
+                Text::new(headline),
+                TextFont::from_font_size(38.0),
+                TextColor(headline_color),
+            )],
+        ))
+        .id();
+
+    let mut restart_btn = commands.spawn((ChildOf(root), button_bundle("Restart")));
+    style_button_hover(&mut restart_btn);
+    restart_btn.observe(
+        |click: On<PointerClick>, mut next_app: ResMut<NextState<AppState>>| {
+            if click.button == PointerButton::Primary {
+                next_app.set(AppState::Playing);
+            }
+        },
+    );
+
+    let mut quit_btn = commands.spawn((ChildOf(root), button_bundle("Quit")));
+    style_button_hover(&mut quit_btn);
+    quit_btn.observe(
+        |click: On<PointerClick>, mut exit: MessageWriter<AppExit>| {
+            if click.button == PointerButton::Primary {
+                exit.write(AppExit::Success);
+            }
+        },
+    );
 }
