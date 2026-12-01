@@ -18,9 +18,10 @@ fn main() {
         })
         .init_resource::<MatchOutcome>()
         .add_message::<CollisionMessage>()
+        // Permanent 2D camera
         .add_systems(Startup, setup_camera)
+        // State entry screens & match setup
         .add_systems(OnEnter(AppState::MainMenu), spawn_main_menu)
-        .insert_resource(RoundPhase::new_active())
         .add_systems(
             OnEnter(AppState::Playing),
             (
@@ -33,6 +34,7 @@ fn main() {
         )
         .add_systems(OnEnter(PlayState::Paused), spawn_pause_menu)
         .add_systems(OnEnter(AppState::GameOver), spawn_game_over_menu)
+        // Physics & round rules — ONLY tick when unpaused in Playing!
         .add_systems(
             FixedUpdate,
             (
@@ -48,6 +50,7 @@ fn main() {
                 .chain()
                 .run_if(in_state(PlayState::Running)),
         )
+        // Visuals, HUD & Esc toggle while in Playing
         .add_systems(
             Update,
             (toggle_pause_on_escape, sync_character_colors, update_hud)
