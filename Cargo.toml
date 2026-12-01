@@ -13,3 +13,4 @@ edition = "2024"
 
 [dependencies]
 bevy = { version = "0.20.1", features = ["dynamic_linking"] }
+rand = "0.10"

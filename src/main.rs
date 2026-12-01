@@ -16,9 +16,17 @@ fn main() {
         })
         .add_systems(
             Startup,
-            (setup_camera, spawn_arena, spawn_player, spawn_npcs),
+            (
+                setup_camera,
+                spawn_arena,
+                spawn_player,
+                spawn_npcs,
+                spawn_hub,
+            ),
         )
         .add_message::<CollisionMessage>()
+        .insert_resource(RoundPhase::new_active())
+        .init_resource::<MatchOutcome>()
         .add_systems(
             FixedUpdate,
             (
@@ -29,10 +37,11 @@ fn main() {
                 resolve_character_collisions,
                 confine_to_arena,
                 handle_tag_transfers,
+                update_round_phase,
             )
                 .chain(),
         )
-        .add_systems(Update, sync_character_colors)
+        .add_systems(Update, (sync_character_colors, update_hud))
         .run();
 }
 
@@ -390,6 +399,7 @@ fn tick_tag_cooldowns(
 fn handle_tag_transfers(
     mut commands: Commands,
     mut collisions: MessageReader<CollisionMessage>,
+    mut phase: ResMut<RoundPhase>,
     it_query: Query<Entity, With<IsIt>>,
     cooldowns: Query<&TagCooldown>,
 ) {
@@ -419,19 +429,239 @@ fn handle_tag_transfers(
             )));
         commands.entity(new_it).insert(IsIt);
 
+        if let RoundPhase::ActiveTag { timer } = &mut *phase {
+            timer.reset();
+        }
+
         break;
     }
 }
 
 fn sync_character_colors(
-    mut query: Query<(&mut Sprite, Option<&Player>, Option<&IsIt>), With<Character>>,
+    phase: Res<RoundPhase>,
+    mut query: Query<(Entity, &mut Sprite, Option<&Player>, Option<&IsIt>), With<Character>>,
 ) {
-    for (mut sprite, player, is_it) in &mut query {
+    let flashing_target = match &*phase {
+        RoundPhase::FlashingNext {
+            target,
+            flash_on: true,
+            ..
+        } => Some(*target),
+        _ => None,
+    };
+
+    for (entity, mut sprite, player, is_it) in &mut query {
+        if Some(entity) == flashing_target {
+            sprite.color = Color::srgb(1.0, 0.88, 0.32);
+            continue;
+        }
         sprite.color = match (is_it.is_some(), player.is_some()) {
             (true, true) => Color::srgb(1.0, 0.45, 0.20),
             (true, false) => Color::srgb(0.95, 0.26, 0.26),
             (false, true) => Color::srgb(0.35, 0.67, 0.97),
             (false, false) => Color::srgb(0.41, 0.86, 0.49),
+        }
+    }
+}
+
+// Elimination
+
+#[derive(Resource)]
+pub enum RoundPhase {
+    ActiveTag {
+        timer: Timer, // 10.0s Once
+    },
+    FlashingNext {
+        target: Entity,
+        timer: Timer,
+        flash_tick: Timer,
+        flash_on: bool,
+    },
+}
+
+impl RoundPhase {
+    pub fn new_active() -> Self {
+        Self::ActiveTag {
+            timer: Timer::from_seconds(ELIMINATION_SECS, TimerMode::Once),
+        }
+    }
+}
+
+pub const ELIMINATION_SECS: f32 = 10.0;
+pub const FLASH_SECS: f32 = 5.0;
+
+#[derive(Resource, Default, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MatchOutcome {
+    #[default]
+    Ongoing,
+    PlayerEliminated,
+    PlayerWon,
+}
+
+fn update_round_phase(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut phase: ResMut<RoundPhase>,
+    mut outcome: ResMut<MatchOutcome>,
+    characters: Query<(Entity, Option<&Player>, Option<&IsIt>), With<Character>>,
+) {
+    if *outcome != MatchOutcome::Ongoing {
+        return;
+    }
+
+    let dt = time.delta();
+
+    match &mut *phase {
+        RoundPhase::ActiveTag { timer } => {
+            if timer.tick(dt).just_finished() {
+                let Some((eliminated, was_player, _)) =
+                    characters.iter().find(|&(_, _, is_it)| is_it.is_some())
+                else {
+                    return;
+                };
+
+                commands.entity(eliminated).despawn();
+
+                if was_player.is_some() {
+                    *outcome = MatchOutcome::PlayerEliminated;
+                    println!("GAME OVER - You were eliminated!");
+                    return;
+                }
+
+                let survivors: Vec<Entity> = characters
+                    .iter()
+                    .filter(|&(e, _, _)| e != eliminated)
+                    .map(|(e, _, _)| e)
+                    .collect();
+
+                if survivors.len() <= 1 {
+                    *outcome = MatchOutcome::PlayerWon;
+                    println!("GAME OVER - You won!");
+                    return;
+                }
+
+                let next_idx = rand::random_range(0..survivors.len());
+                let chosen = survivors[next_idx];
+
+                *phase = RoundPhase::FlashingNext {
+                    target: chosen,
+                    timer: Timer::from_seconds(5.0, TimerMode::Once),
+                    flash_tick: Timer::from_seconds(0.14, TimerMode::Repeating),
+                    flash_on: true,
+                }
+            }
+        }
+        RoundPhase::FlashingNext {
+            target,
+            timer,
+            flash_tick,
+            flash_on,
+        } => {
+            if flash_tick.tick(dt).just_finished() {
+                *flash_on = !*flash_on;
+            }
+            if timer.tick(dt).just_finished() {
+                let next_it = *target;
+                commands.entity(next_it).insert(IsIt);
+                *phase = RoundPhase::new_active();
+            }
+        }
+    }
+}
+
+// HUD
+
+#[derive(Component)]
+pub struct HudTimerText;
+
+#[derive(Component)]
+pub struct HudSurvivorsText;
+
+fn spawn_hub(mut commands: Commands) {
+    commands.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            top: Val::Px(10.0),
+            left: Val::Px(0.0),
+            width: Val::Percent(100.0),
+            justify_content: JustifyContent::Center,
+            ..default()
+        },
+        Pickable::IGNORE,
+        children![(
+            Node {
+                padding: UiRect::axes(Val::Px(18.0), Val::Px(8.0)),
+                column_gap: Val::Px(22.0),
+                align_items: AlignItems::Center,
+                border: UiRect::all(Val::Px(1.0)),
+                border_radius: BorderRadius::all(Val::Px(8.0)),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.08, 0.10, 0.14, 0.92)),
+            BorderColor::all(Color::srgb(0.22, 0.28, 0.38)),
+            children![
+                (
+                    HudTimerText,
+                    Text::new("IT ELIMINATED IN: 10.0s"),
+                    TextFont::from_font_size(18.0),
+                    TextColor(Color::srgb(0.92, 0.95, 0.98)),
+                ),
+                (
+                    HudTimerText,
+                    Text::new("SURVIVORS: 10.0s"),
+                    TextFont::from_font_size(14.0),
+                    TextColor(Color::srgb(0.55, 0.62, 0.70)),
+                ),
+            ]
+        )],
+    ));
+}
+
+fn update_hud(
+    phase: Res<RoundPhase>,
+    outcome: Res<MatchOutcome>,
+    characters: Query<(), With<Character>>,
+    mut timer_q: Query<
+        (&mut Text, &mut TextColor),
+        (With<HudTimerText>, Without<HudSurvivorsText>),
+    >,
+    mut surv_q: Query<&mut Text, (With<HudSurvivorsText>, Without<HudTimerText>)>,
+) {
+    let survivor_count = characters.iter().count();
+    for mut text in &mut surv_q {
+        text.0 = format!("SURVIVORS: {survivor_count}");
+    }
+
+    for (mut text, mut color) in &mut timer_q {
+        match *outcome {
+            MatchOutcome::PlayerEliminated => {
+                text.0 = "GAME OVER - ELIMINATED!".to_string();
+                color.0 = Color::srgb(0.97, 0.32, 0.29);
+                return;
+            }
+            MatchOutcome::PlayerWon => {
+                text.0 = "VICTORY - YOU SURIVED!".to_string();
+                color.0 = Color::srgb(0.25, 0.85, 0.45);
+                return;
+            }
+            MatchOutcome::Ongoing => {}
+        }
+
+        match &*phase {
+            RoundPhase::ActiveTag { timer } => {
+                let rem = timer.remaining_secs();
+                text.0 = format!("IT ELIMINATED IN: {rem:.1}s");
+                color.0 = if rem <= 3.0 {
+                    Color::srgb(0.98, 0.35, 0.30)
+                } else {
+                    Color::srgb(0.92, 0.95, 0.98)
+                }
+            }
+            RoundPhase::FlashingNext { timer, .. } => {
+                let rem = timer.remaining_secs();
+                text.0 = format!("NEXT IT FLASHING: {rem:.1}s");
+                color.0 = Color::srgb(1.0, 0.85, 0.32);
+            }
         }
     }
 }
