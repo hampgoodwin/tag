@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Core 04: Messages vs. Events &amp; Observers — Bevy 0.20 Core Concepts</title>
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <script src="../assets/lesson.js" defer></script>
+</head>
+<body data-course-id="bevy-core" data-lesson-id="04">
+  <header class="topbar">
+    <a class="brand" href="index.html">
+      <span class="brand-badge brand-badge-blue">C04</span>
+      <div class="brand-text">
+        <h1>Messages, Events &amp; Observers</h1>
+        <p>Lesson 04 of 06 — Bevy 0.20 Core Concepts</p>
+      </div>
+    </a>
+    <nav class="nav-pills" aria-label="Lessons">
+      <a class="nav-pill" href="../index.html">← Docs</a>
+      <a class="nav-pill" href="index.html">Hub</a>
+      <a class="nav-pill" data-lesson-pill="01" href="01-ecs-and-world.html">01</a>
+      <a class="nav-pill" data-lesson-pill="02" href="02-queries-and-change-detection.html">02</a>
+      <a class="nav-pill" data-lesson-pill="03" href="03-schedules-commands-and-ordering.html">03</a>
+      <a class="nav-pill active" data-lesson-pill="04" href="04-messages-events-and-observers.html">04</a>
+      <a class="nav-pill" data-lesson-pill="05" href="05-hierarchies-and-relationships.html">05</a>
+      <a class="nav-pill" data-lesson-pill="06" href="06-plugins-states-and-assets.html">06</a>
+    </nav>
+    <div class="topbar-actions">
+      <button class="btn" id="toggleSolutionsBtn" type="button">Expand Solutions</button>
+      <button class="btn btn-done" id="markDoneBtn" type="button">Mark Complete</button>
+      <button class="btn" id="themeToggle" type="button">Light theme</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="lesson-hero">
+      <div class="lesson-eyebrow">
+        <span class="pill pill-bevy">Message (Pull) vs. Event (Push)</span>
+        <span class="pill pill-physics">Observers &amp; Bubbling</span>
+        <span class="pill pill-rust">On&lt;Add&lt;T&gt;&gt; Lifecycle Patterns</span>
+      </div>
+      <h2>Core 04: Communication Patterns — <code>Message</code>s vs. <code>Event</code>s &amp; <code>Observer</code>s</h2>
+      <p class="lesson-lead">
+        Clean game architectures decouple <em>what happened</em> from <em>who reacts</em>. Bevy 0.20 gives you two distinct communication tools—<strong>buffered <code>Message</code>s</strong> and <strong>immediate <code>Event</code> / <code>Observer</code> triggers</strong>—each tailored to a different workload.
+      </p>
+    </div>
+
+    <div class="objectives-grid">
+      <div class="obj-card">
+        <h3 style="color: var(--blue);">Buffered <code>Message</code>s (Pull)</h3>
+        <ul>
+          <li><code>#[derive(Message)]</code> + <code>app.add_message::&lt;M&gt;()</code></li>
+          <li><code>MessageWriter&lt;M&gt;</code> &amp; multi-consumer <code>MessageReader&lt;M&gt;</code></li>
+          <li>Double-buffered for 2 frames so no system misses a message</li>
+        </ul>
+      </div>
+      <div class="obj-card">
+        <h3 style="color: var(--accent);">Immediate <code>Event</code> + <code>Observer</code> (Push)</h3>
+        <ul>
+          <li><code>#[derive(Event)]</code> (global) &amp; <code>#[derive(EntityEvent)]</code> (targeted)</li>
+          <li><code>commands.trigger(...)</code> fires observers immediately on flush</li>
+          <li>Hierarchy bubbling with <code>#[entity_event(propagate, auto_propagate)]</code></li>
+        </ul>
+      </div>
+      <div class="obj-card">
+        <h3 style="color: var(--purple);">Lifecycle Observers (0.20)</h3>
+        <ul>
+          <li>React to component lifecycles via <code>On&lt;Add&lt;T&gt;&gt;</code>, <code>On&lt;Insert&lt;T&gt;&gt;</code></li>
+          <li>Clean up via <code>On&lt;Discard&lt;T&gt;&gt;</code>, <code>On&lt;Remove&lt;T&gt;&gt;</code>, <code>On&lt;Despawn&lt;T&gt;&gt;</code></li>
+          <li>How to decide: Query vs. Message vs. Observer</li>
+        </ul>
+      </div>
+    </div>
+
+    <section>
+      <h2>1. <code>Message</code> vs. <code>Event</code> + <code>Observer</code> in Bevy 0.20</h2>
+      <div class="compare-grid">
+        <div class="compare-card">
+          <h4 style="color: var(--blue);">Buffered <code>Message</code> (Pull Stream)</h4>
+          <ul>
+            <li><strong>When readers run:</strong> Whenever their scheduled system runs (batched!).</li>
+            <li><strong>Multiple readers:</strong> Every <code>MessageReader&lt;M&gt;</code> keeps its own private read cursor—all systems see all messages!</li>
+            <li><strong>Performance:</strong> Ultra-fast contiguous array for high-volume per-frame events (collisions, keyboard input, damage ticks).</li>
+            <li><strong>Registration:</strong> <code>app.add_message::&lt;MyMsg&gt;()</code>.</li>
+          </ul>
+        </div>
+        <div class="compare-card">
+          <h4 style="color: var(--accent);"><code>Event</code> / <code>EntityEvent</code> + <code>Observer</code> (Push Callback)</h4>
+          <ul>
+            <li><strong>When observers run:</strong> <em>Immediately</em> when <code>commands.trigger(...)</code> flushes (zero 1-frame wait!).</li>
+            <li><strong>Entity scoping:</strong> Attach <code>.observe(...)</code> directly to one specific entity (e.g., a Start button or an explosive barrel!).</li>
+            <li><strong>Bubbling:</strong> Can walk up <code>ChildOf</code> ancestors just like DOM events in the browser!</li>
+            <li><strong>Registration:</strong> No <code>add_message</code> needed—just <code>app.add_observer(...)</code> or <code>entity.observe(...)</code>.</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- Interactive Message vs Observer Lab -->
+      <div class="lab-card">
+        <div class="lab-header">
+          <div class="lab-title">Interactive Lab: Double-Buffered <code>Message</code> vs. Bubbling <code>EntityEvent</code></div>
+          <div class="lab-controls">
+            <button class="btn btn-blue" id="btnWriteMsg" type="button">Write CollisionMessage</button>
+            <button class="btn" id="btnNextMsgFrame" type="button">End Frame (Swap Buffers)</button>
+            <button class="btn btn-primary" id="btnTriggerBubble" type="button">Trigger Click on Child Text</button>
+            <label><input type="checkbox" id="chkStopProp" /> Call <code>ev.propagate(false)</code> on Button</label>
+          </div>
+        </div>
+        <div class="lab-body-wide">
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px;">
+            <div class="lab-readout" id="msgBufView"></div>
+            <div class="lab-readout" id="obsTreeView"></div>
+          </div>
+          <div class="log-box" id="commLog"></div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>2. Practical Example A: Multi-Reader <code>Message</code> Pipeline</h2>
+      <p>
+        Imagine a combat system emitting <code>DamageMessage</code>. The health system, floating damage-number spawner, and audio system can all read the <strong>exact same stream</strong> independently without coupling to one another:
+      </p>
+<pre><code class="language-rust">use bevy::prelude::*;
+
+#[derive(Message, Clone, Copy, Debug)]
+pub struct DamageMessage {
+    pub target: Entity,
+    pub amount: i32,
+}
+
+#[derive(Component)]
+pub struct Health(pub i32);
+
+// Producer system: knows NOTHING about audio or UI!
+fn deal_trap_damage(
+    mut writer: MessageWriter&lt;DamageMessage&gt;,
+    targets: Query&lt;Entity, With&lt;Health&gt;&gt;,
+) {
+    for entity in &amp;targets {
+        writer.write(DamageMessage { target: entity, amount: 10 });
+    }
+}
+
+// Consumer #1: subtracts HP
+fn apply_damage(
+    mut reader: MessageReader&lt;DamageMessage&gt;,
+    mut healths: Query&lt;&amp;mut Health&gt;,
+) {
+    for msg in reader.read() {
+        if let Ok(mut hp) = healths.get_mut(msg.target) {
+            hp.0 = (hp.0 - msg.amount).max(0);
+        }
+    }
+}
+
+// Consumer #2: independent combat log (has its own cursor, sees every message too!)
+fn log_damage(mut reader: MessageReader&lt;DamageMessage&gt;) {
+    for msg in reader.read() {
+        println!("Entity {:?} took {} damage!", msg.target, msg.amount);
+    }
+}</code></pre>
+    </section>
+
+    <section>
+      <h2>3. Practical Example B: <code>EntityEvent</code>, Bubbling &amp; Bevy 0.20 Lifecycle Observers</h2>
+      <p>
+        When an event targets a <em>specific entity</em>—like clicking a UI button, exploding a barrel, or reacting the instant a component is added—<code>EntityEvent</code> + <code>Observer</code> shines:
+      </p>
+<pre><code class="language-rust">use bevy::prelude::*;
+
+/// Targeted EntityEvent with automatic bubbling up the ChildOf hierarchy!
+/// (`propagate` enables traversal; `auto_propagate` makes it bubble by default unless stopped.)
+#[derive(EntityEvent)]
+#[entity_event(propagate, auto_propagate)]
+pub struct Explode {
+    pub entity: Entity, // Auto-detected as the target because field is named `entity`!
+    pub force: f32,
+}
+
+#[derive(Component)]
+pub struct IsIt;
+
+fn setup_barrels_and_observers(mut commands: Commands) {
+    // 1. Entity-scoped observer: ONLY runs when THIS specific barrel receives Explode!
+    let barrel = commands
+        .spawn(Transform::default())
+        .observe(|mut ev: On&lt;Explode&gt;, mut commands: Commands| {
+            println!("Barrel {} exploded with force {}!", ev.entity, ev.force);
+            ev.propagate(false); // Stop bubbling up to parent room!
+            commands.entity(ev.entity).despawn();
+        })
+        .id();
+
+    commands.trigger(Explode { entity: barrel, force: 450.0 });
+}
+
+/// 2. Global Lifecycle Observer in Bevy 0.20!
+/// Note Bevy 0.20's single-generic EventPattern syntax: `On&lt;Add&lt;IsIt&gt;&gt;` and `On&lt;Remove&lt;IsIt&gt;&gt;`!
+fn register_tag_lifecycle_observers(app: &amp;mut App) {
+    app.add_observer(|ev: On&lt;Add&lt;IsIt&gt;&gt;| {
+        println!("Entity {} just became IT!", ev.entity);
+    });
+    app.add_observer(|ev: On&lt;Remove&lt;IsIt&gt;&gt;| {
+        println!("Entity {} is no longer IT!", ev.entity);
+    });
+}</code></pre>
+
+      <div class="callout callout-bevy">
+        <div class="callout-title">Bevy 0.20 Syntax Alert: <code>On&lt;Add&lt;T&gt;&gt;</code> (Not <code>On&lt;Add, T&gt;</code>)</div>
+        <p>
+          If you read older Bevy 0.16/0.17 posts, you will see <code>Trigger&lt;OnAdd, IsIt&gt;</code> or <code>On&lt;Add, IsIt&gt;</code>.
+          In <strong>Bevy 0.20</strong>, lifecycle observers use the <code>EventPattern</code> trait with a single nested generic:
+          <code>On&lt;Add&lt;T&gt;&gt;</code>, <code>On&lt;Insert&lt;T&gt;&gt;</code>, <code>On&lt;Discard&lt;T&gt;&gt;</code>, <code>On&lt;Remove&lt;T&gt;&gt;</code>, and <code>On&lt;Despawn&lt;T&gt;&gt;</code>—and you can even watch multiple components with an OR bundle like <code>On&lt;Add&lt;(Player, Npc)&gt;&gt;</code>!
+        </p>
+      </div>
+
+      <div class="callout callout-tag">
+        <div class="callout-title">How This Maps to Your Tag Game</div>
+        <p>
+          Your Tag game uses <strong>both</strong> patterns intentionally!
+          In <a href="../tag-game/04-tag-mechanics.html">Tag Lesson 04</a>, high-frequency physics collisions use a buffered <code>CollisionMessage</code> (<code>MessageWriter</code> → <code>MessageReader</code>).
+          In <a href="../tag-game/07-menus-pause-and-game-over.html">Tag Lesson 07</a>, rare user clicks on individual menu buttons use entity-scoped observers (<code>.observe(|click: On&lt;PointerClick&gt;, ...|)</code>)!
+        </p>
+      </div>
+    </section>
+
+    <section>
+      <h2>4. Guided Practice Challenge</h2>
+      <div class="step-card">
+        <div class="step-header">
+          <span class="step-num">Challenge</span>
+          <h3>Write a Custom <code>EntityEvent</code> + Lifecycle Observer Pair</h3>
+        </div>
+        <ul class="api-list">
+          <li>Define an <code>#[derive(EntityEvent)]</code> struct <code>Heal { pub entity: Entity, pub amount: i32 }</code>.</li>
+          <li>Register a global observer via <code>app.add_observer(...)</code> that listens for <code>On&lt;Heal&gt;</code>, queries <code>&amp;mut Health</code>, looks up <code>ev.entity</code>, and clamps HP to <code>100</code>.</li>
+          <li>Add a second global lifecycle observer listening for <code>On&lt;Despawn&lt;Health&gt;&gt;</code> that prints a farewell message whenever any entity with <code>Health</code> is despawned!</li>
+        </ul>
+
+        <details class="solution">
+          <summary>Challenge Reference Solution</summary>
+          <div class="solution-body">
+<pre><code class="language-rust">#[derive(Component)]
+pub struct Health(pub i32);
+
+#[derive(EntityEvent)]
+pub struct Heal {
+    pub entity: Entity,
+    pub amount: i32,
+}
+
+fn on_heal(ev: On&lt;Heal&gt;, mut healths: Query&lt;&amp;mut Health&gt;) {
+    if let Ok(mut hp) = healths.get_mut(ev.entity) {
+        hp.0 = (hp.0 + ev.amount).min(100);
+        println!("Healed {} -&gt; {} HP", ev.entity, hp.0);
+    }
+}
+
+fn on_health_despawned(ev: On&lt;Despawn&lt;Health&gt;&gt;) {
+    println!("Mortal entity {} was despawned!", ev.entity);
+}
+
+fn register_combat_observers(app: &amp;mut App) {
+    app.add_observer(on_heal)
+        .add_observer(on_health_despawned);
+}</code></pre>
+            <div class="rust-notes">
+              <strong>Rust &amp; Bevy Notes:</strong>
+              <ul>
+                <li>Notice observers don't have to be anonymous closures—named functions like <code>fn on_heal(ev: On&lt;Heal&gt;, ...)</code> work identically and keep large handlers super readable!</li>
+                <li><code>On&lt;Heal&gt;</code> implements <code>Deref&lt;Target = Heal&gt;</code>, so you access <code>ev.entity</code> and <code>ev.amount</code> directly without calling <code>.event()</code>.</li>
+              </ul>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <div class="checklist-card">
+        <h3>Self-Check Before Moving On</h3>
+        <label class="check-item">
+          <input type="checkbox" />
+          <span>I know when to choose a buffered <code>Message</code> (high-volume batched streams) vs. an immediate <code>Event</code> + <code>Observer</code> (rare, entity-scoped, or lifecycle callbacks).</span>
+        </label>
+        <label class="check-item">
+          <input type="checkbox" />
+          <span>I remember Bevy 0.20's lifecycle observer syntax: <code>On&lt;Add&lt;T&gt;&gt;</code>, <code>On&lt;Remove&lt;T&gt;&gt;</code>, <code>On&lt;Despawn&lt;T&gt;&gt;</code>.</span>
+        </label>
+      </div>
+    </section>
+
+    <footer class="lesson-footer">
+      <a class="footer-nav-link" href="03-schedules-commands-and-ordering.html">
+        <span>← Previous Lesson</span>
+        <strong>Core 03: Schedules &amp; Commands</strong>
+      </a>
+      <a class="footer-nav-link" href="05-hierarchies-and-relationships.html" style="text-align: right;">
+        <span>Next Lesson →</span>
+        <strong>Core 05: Hierarchies &amp; Relationships</strong>
+      </a>
+    </footer>
+  </main>
+
+  <script>
+    (function () {
+      const msgView = document.getElementById("msgBufView");
+      const obsView = document.getElementById("obsTreeView");
+      const logBox = document.getElementById("commLog");
+      const chkStop = document.getElementById("chkStopProp");
+      if (!msgView) return;
+
+      let frame = 1;
+      let msgId = 0;
+      let currBuf = [];
+      let prevBuf = [];
+      let visited = [];
+      let logs = ["Try writing CollisionMessages and swapping frames, or triggering a bubbling Click!"];
+
+      function render() {
+        msgView.innerHTML = `
+          <div style="color:var(--blue);font-weight:700;margin-bottom:6px;">MESSAGE DOUBLE BUFFER (Frame #${frame})</div>
+          <div class="readout-row"><span class="readout-key">Current Frame Buffer:</span><span class="readout-val" style="color:var(--green);">[${currBuf.join(", ") || "empty"}]</span></div>
+          <div class="readout-row"><span class="readout-key">Previous Frame Buffer:</span><span class="readout-val" style="color:var(--amber);">[${prevBuf.join(", ") || "empty"}]</span></div>
+          <div style="font-size:11px;color:var(--text-muted);margin-top:6px;">Messages survive 2 frames so late readers never miss an event, then drop automatically.</div>
+        `;
+
+        const nodes = [
+          { id: "RootPanel", label: "RootMenuPanel (Grandparent)" },
+          { id: "StartBtn", label: "↳ StartButton (Parent) [.observe]" },
+          { id: "TextLabel", label: "   ↳ Text(\"Start\") (Target)" },
+        ];
+        obsView.innerHTML = `<div style="color:var(--accent);font-weight:700;margin-bottom:6px;">ENTITY EVENT BUBBLING (Immediate Push)</div>` +
+          nodes.map((n) => {
+            const hit = visited.includes(n.id);
+            return `<div class="readout-row"><span class="readout-key" style="color:${hit ? "var(--text)" : "var(--text-muted)"};">${n.label}</span><span class="readout-val" style="color:${hit ? "var(--accent)" : "var(--text-muted)"};">${hit ? "OBSERVED" : "—"}</span></div>`;
+          }).join("");
+
+        logBox.innerHTML = logs.slice(-5).map((l) => `<div>› ${l}</div>`).join("");
+      }
+
+      document.getElementById("btnWriteMsg").addEventListener("click", () => {
+        msgId += 1;
+        currBuf.push(`Hit#${msgId}`);
+        logs.push(`MessageWriter pushed <b>Hit#${msgId}</b> into Frame #${frame} buffer.`);
+        render();
+      });
+
+      document.getElementById("btnNextMsgFrame").addEventListener("click", () => {
+        frame += 1;
+        const dropped = prevBuf.length;
+        prevBuf = currBuf;
+        currBuf = [];
+        logs.push(`Frame #${frame}: swapped buffers (${dropped} old message(s) dropped, ${prevBuf.length} kept for 1 more frame).`);
+        render();
+      });
+
+      document.getElementById("btnTriggerBubble").addEventListener("click", () => {
+        if (chkStop.checked) {
+          visited = ["TextLabel", "StartBtn"];
+          logs.push(`Triggered Click on TextLabel → bubbled to StartBtn → <b>propagate(false)</b> halted before RootPanel!`);
+        } else {
+          visited = ["TextLabel", "StartBtn", "RootPanel"];
+          logs.push(`Triggered Click on TextLabel → bubbled immediately through StartBtn → RootPanel!`);
+        }
+        render();
+      });
+
+      render();
+    })();
+  </script>
+</body>
+</html>

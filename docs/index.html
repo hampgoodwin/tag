@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tag &amp; Bevy 0.20 Learning Hub</title>
+  <link rel="stylesheet" href="assets/styles.css" />
+  <script src="assets/lesson.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="index.html">
+      <span class="brand-badge">DOCS</span>
+      <div class="brand-text">
+        <h1>Bevy 0.20 &amp; 2D Game Dev Hub</h1>
+        <p>Interactive HTML courses for Rust Edition 2024 + Bevy 0.20.1</p>
+      </div>
+    </a>
+    <nav class="nav-pills" aria-label="Courses">
+      <a class="nav-pill active" href="index.html">All Docs</a>
+      <a class="nav-pill" href="rust-walkthrough.html">Rust Starter</a>
+      <a class="nav-pill" href="bevy-core/index.html">Bevy Core (6)</a>
+      <a class="nav-pill" href="tag-game/index.html">Tag Game (7)</a>
+    </nav>
+    <div class="topbar-actions">
+      <button class="btn" id="themeToggle" type="button">Light theme</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="lesson-hero">
+      <div class="lesson-eyebrow">
+        <span class="pill pill-bevy">Bevy 0.20.1</span>
+        <span class="pill pill-rust">Rust Edition 2024</span>
+        <span class="pill pill-milestone">0rwx: r — Hand-Written Code</span>
+      </div>
+      <h2>Interactive Learning Resources</h2>
+      <p class="lesson-lead">
+        Choose a track below. Study <strong>Bevy 0.20 Core Concepts</strong> to master how Bevy's ECS, scheduler, observers, relationships, and asset pipeline work under the hood—and apply those skills hands-on in the <strong>Build 2D Tag</strong> physics track.
+      </p>
+    </div>
+
+    <section>
+      <h2>Available Courses &amp; Guides</h2>
+      <div class="portal-grid">
+        <a class="course-card" href="rust-walkthrough.html">
+          <div>
+            <div class="lesson-eyebrow" style="margin-bottom: 6px;">
+              <span class="pill pill-rust">Prerequisite</span>
+              <span class="pill">Interactive Inspector</span>
+            </div>
+            <h3>Rust Quick Start Walkthrough</h3>
+            <p>
+              Line-by-line interactive inspector of the starter <code>HelloPlugin</code> in <code>src/main.rs</code>, unpacking Rust modules, traits, macros, ownership, and smart pointers.
+            </p>
+          </div>
+          <div class="course-card-footer">
+            <div class="course-card-meta">
+              <span>50 lines annotated</span>
+              <span style="color: var(--blue);">Open Walkthrough →</span>
+            </div>
+          </div>
+        </a>
+
+        <a class="course-card" href="bevy-core/index.html">
+          <div>
+            <div class="lesson-eyebrow" style="margin-bottom: 6px;">
+              <span class="pill pill-physics">6 Lessons</span>
+              <span class="pill pill-bevy">Core Engine</span>
+            </div>
+            <h3>Bevy 0.20 Core Concepts</h3>
+            <p>
+              Deep-dive mental models with interactive labs and practical examples: World &amp; Archetypes, Queries &amp; Change Detection, Schedules &amp; <code>Commands</code>, <code>Message</code>s vs. <code>Observer</code>s, Hierarchies &amp; Relationships, and Plugins, States &amp; Assets.
+            </p>
+          </div>
+          <div class="course-card-footer" data-portal-progress="bevy-core">
+            <div class="progress-bar-track" style="min-width: 0;">
+              <div class="progress-bar-fill"></div>
+            </div>
+            <div class="course-card-meta">
+              <span data-portal-label>0 / 6 completed (0%)</span>
+              <span style="color: var(--accent);">Start Course →</span>
+            </div>
+          </div>
+        </a>
+
+        <a class="course-card" href="tag-game/index.html">
+          <div>
+            <div class="lesson-eyebrow" style="margin-bottom: 6px;">
+              <span class="pill pill-milestone">7 Lessons</span>
+              <span class="pill pill-physics">2D Physics Project</span>
+            </div>
+            <h3>Build 2D Tag from Scratch</h3>
+            <p>
+              Project-based build culminating in a complete top-down Tag game: bounded arena, 1.2× player speed, 1.0× steering NPCs, AABB + MTV collision physics, 10s elimination &amp; 5s flash, HUD, and Start / <kbd>Esc</kbd> Pause / Game Over menus.
+            </p>
+          </div>
+          <div class="course-card-footer" data-portal-progress="tag-game">
+            <div class="progress-bar-track" style="min-width: 0;">
+              <div class="progress-bar-fill"></div>
+            </div>
+            <div class="course-card-meta">
+              <span data-portal-label>0 / 7 completed (0%)</span>
+              <span style="color: var(--accent);">Continue Course →</span>
+            </div>
+          </div>
+        </a>
+      </div>
+    </section>
+
+    <section>
+      <h2>Recommended Study Pairing</h2>
+      <p>
+        You can take <strong>Bevy Core Concepts</strong> straight through before continuing Tag, or pair them lesson-by-lesson as new engine concepts appear in your game:
+      </p>
+      <table class="ref-table">
+        <thead>
+          <tr>
+            <th>Core Concept Lesson</th>
+            <th>Pairs Naturally With Tag Lesson</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><a href="bevy-core/01-ecs-and-world.html">Core 01: ECS, Archetypes, Required Components &amp; Storage</a></td>
+            <td><a href="tag-game/01-arena-and-camera.html">Tag 01</a> &amp; <a href="tag-game/02-player-movement-and-timestep.html">Tag 02</a></td>
+          </tr>
+          <tr>
+            <td><a href="bevy-core/02-queries-and-change-detection.html">Core 02: Queries, Disjointness, Single &amp; Change Detection</a></td>
+            <td><a href="tag-game/03-npcs-and-2d-collisions.html">Tag 03</a> &amp; <a href="tag-game/06-hud-and-timer-ui.html">Tag 06</a></td>
+          </tr>
+          <tr>
+            <td><a href="bevy-core/03-schedules-commands-and-ordering.html">Core 03: Frame Lifecycle, Schedules, SystemSet &amp; Commands</a></td>
+            <td><a href="tag-game/02-player-movement-and-timestep.html">Tag 02</a> &amp; <a href="tag-game/04-tag-mechanics.html">Tag 04</a></td>
+          </tr>
+          <tr>
+            <td><a href="bevy-core/04-messages-events-and-observers.html">Core 04: Messages vs. Events, Observers &amp; Lifecycle Hooks</a></td>
+            <td><a href="tag-game/04-tag-mechanics.html">Tag 04</a> &amp; <a href="tag-game/07-menus-pause-and-game-over.html">Tag 07</a></td>
+          </tr>
+          <tr>
+            <td><a href="bevy-core/05-hierarchies-and-relationships.html">Core 05: Transforms, ChildOf Hierarchies &amp; Relationships</a></td>
+            <td><a href="tag-game/06-hud-and-timer-ui.html">Tag 06</a> &amp; <a href="tag-game/07-menus-pause-and-game-over.html">Tag 07</a></td>
+          </tr>
+          <tr>
+            <td><a href="bevy-core/06-plugins-states-and-assets.html">Core 06: Plugins, States/SubStates/ComputedStates &amp; Assets</a></td>
+            <td><a href="tag-game/07-menus-pause-and-game-over.html">Tag 07</a> (and scaling to maps!)</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  </main>
+</body>
+</html>

@@ -14,11 +14,25 @@ fn main() {
         .insert_resource(ArenaBounds {
             half_size: Vec2::new(ARENA_WIDTH * 0.5, ARENA_HEIGHT * 0.5),
         })
-        .add_systems(Startup, (setup_camera, spawn_arena, spawn_player))
+        .add_systems(
+            Startup,
+            (setup_camera, spawn_arena, spawn_player, spawn_npcs),
+        )
+        .add_message::<CollisionMessage>()
         .add_systems(
             FixedUpdate,
-            (player_input, apply_velocity, confine_to_arena).chain(),
+            (
+                tick_tag_cooldowns,
+                player_input,
+                npc_steering,
+                apply_velocity,
+                resolve_character_collisions,
+                confine_to_arena,
+                handle_tag_transfers,
+            )
+                .chain(),
         )
+        .add_systems(Update, sync_character_colors)
         .run();
 }
 
@@ -182,6 +196,242 @@ fn confine_to_arena(
             if velocity.0.y < 0.0 {
                 velocity.0.y = 0.0;
             }
+        }
+    }
+}
+
+// Non-Player Characters
+pub const NPC_COUNT: usize = 5;
+pub const NPC_STEER_ACCEL: f32 = 6.0;
+pub const RESTITUTION: f32 = 0.85;
+
+#[derive(Component)]
+struct Npc;
+
+fn spawn_npcs(mut commands: Commands) {
+    let npc_color = Color::srgb(0.41, 0.86, 0.49);
+    for i in 0..NPC_COUNT {
+        let angle = (i as f32 / NPC_COUNT as f32) * std::f32::consts::TAU;
+        let pos = Vec2::from_angle(angle) * 180.0;
+        let initial_dirs = Vec2::from_angle(angle + 1.2);
+
+        let mut entity_cmds = commands.spawn((
+            Character,
+            Npc,
+            Sprite::from_color(npc_color, Vec2::splat(CHARACTER_SIZE)),
+            Transform::from_xyz(pos.x, pos.y, 2.0),
+            Velocity(initial_dirs * BASE_SPEED),
+            MoveSpeed(BASE_SPEED),
+            Collider {
+                half_size: Vec2::splat(CHARACTER_SIZE * 0.5),
+            },
+        ));
+
+        if i == 0 {
+            entity_cmds.insert(IsIt);
+        }
+    }
+}
+
+fn npc_steering(
+    time: Res<Time>,
+    arena: Res<ArenaBounds>,
+    all_characters: Query<(Entity, &Transform, Option<&IsIt>), With<Character>>,
+    mut npcs: Query<(Entity, &Transform, &MoveSpeed, &mut Velocity, Option<&IsIt>), With<Npc>>,
+) {
+    let snapshot: Vec<(Entity, Vec2, bool)> = all_characters
+        .iter()
+        .map(|(e, tf, is_it)| (e, tf.translation.truncate(), is_it.is_some()))
+        .collect();
+
+    let it_pos = snapshot
+        .iter()
+        .find(|&&(_, _, is_it)| is_it)
+        .map(|&(_, pos, _)| pos);
+
+    let dt = time.delta_secs();
+    let blend = (NPC_STEER_ACCEL * dt).min(1.0);
+    let wall_margin = 85.0;
+
+    for (entity, transform, speed, mut velocity, is_it) in &mut npcs {
+        let pos = transform.translation.truncate();
+        let mut steer = Vec2::ZERO;
+
+        if is_it.is_some() {
+            if let Some(&(_, target_pos, _)) = snapshot
+                .iter()
+                .filter(|&&(other_e, _, _)| other_e != entity)
+                .min_by(|&&(_, pos_a, _), &&(_, pos_b, _)| {
+                    pos.distance(pos_a).total_cmp(&pos.distance_squared(pos_b))
+                })
+            {
+                steer = (target_pos - pos).normalize_or_zero();
+            }
+        } else {
+            if let Some(threat_pos) = it_pos {
+                let away = pos - threat_pos;
+                let dist = away.length().max(1.0);
+                let urgency = (280.0 / dist).clamp(0.8, 2.2);
+                steer += (away / dist) * urgency;
+            } else {
+                steer += velocity.0.normalize_or(Vec2::X);
+            }
+
+            for &(other_e, other_pos, _) in &snapshot {
+                if other_e == entity {
+                    continue;
+                }
+
+                let away = pos - other_pos;
+                let dist = away.length();
+                if dist > 0.001 && dist < 85.0 {
+                    steer += (away / dist) * ((85.0 - dist) / 85.0) * 1.2;
+                }
+            }
+
+            let dist_right = arena.half_size.x - pos.x;
+            let dist_left = arena.half_size.x + pos.x;
+            let dist_top = arena.half_size.y - pos.y;
+            let dist_bottom = arena.half_size.y + pos.y;
+
+            if dist_right < wall_margin {
+                steer.x -= ((wall_margin - dist_right) / wall_margin) * 2.6;
+            }
+            if dist_left < wall_margin {
+                steer.x += ((wall_margin - dist_left) / wall_margin) * 2.6;
+            }
+            if dist_top < wall_margin {
+                steer.y -= ((wall_margin - dist_top) / wall_margin) * 2.6;
+            }
+            if dist_bottom < wall_margin {
+                steer.y += ((wall_margin - dist_bottom) / wall_margin) * 2.6;
+            }
+        }
+
+        let desired_vel = steer.normalize_or_zero() * speed.0;
+        velocity.0 = velocity.0.lerp(desired_vel, blend);
+    }
+}
+
+fn resolve_character_collisions(
+    mut query: Query<(Entity, &mut Transform, &mut Velocity, &Collider), With<Character>>,
+    mut collisions: MessageWriter<CollisionMessage>,
+) {
+    let mut combinations = query.iter_combinations_mut();
+
+    while let Some(
+        [
+            (entity_a, mut tf_a, mut vel_a, col_a),
+            (entity_b, mut tf_b, mut vel_b, col_b),
+        ],
+    ) = combinations.fetch_next()
+    {
+        let pos_a = tf_a.translation.truncate();
+        let pos_b = tf_b.translation.truncate();
+        let delta = pos_b - pos_a;
+
+        let overlap_x = (col_a.half_size.x + col_b.half_size.x) - delta.x.abs();
+        let overlap_y = (col_a.half_size.y + col_b.half_size.y) - delta.y.abs();
+
+        if overlap_x > 0.0 && overlap_y > 0.0 {
+            collisions.write(CollisionMessage(entity_a, entity_b));
+            let (normal, penetration) = if overlap_x < overlap_y {
+                let sign = if delta.x >= 0.0 { 1.0 } else { -1.0 };
+                (Vec2::new(sign, 0.0), overlap_x)
+            } else {
+                let sign = if delta.y >= 0.0 { 1.0 } else { -1.0 };
+                (Vec2::new(0.0, sign), overlap_y)
+            };
+
+            let correction = normal * (penetration * 0.5);
+            tf_a.translation.x -= correction.x;
+            tf_a.translation.y -= correction.y;
+            tf_b.translation.x += correction.x;
+            tf_b.translation.y += correction.y;
+
+            let rel_vel = vel_b.0 - vel_a.0;
+            let vel_along_normal = rel_vel.dot(normal);
+
+            if vel_along_normal < 0.0 {
+                let impulse = normal * (-(1.0 + RESTITUTION) * vel_along_normal * 0.5);
+                vel_a.0 -= impulse;
+                vel_b.0 += impulse;
+            }
+        }
+    }
+}
+
+// Tag
+
+pub const TAG_COOLDOWN_SECS: f32 = 0.45;
+
+#[derive(Component)]
+pub struct IsIt;
+
+#[derive(Component)]
+pub struct TagCooldown(pub Timer);
+
+#[derive(Message, Clone, Copy, Debug)]
+pub struct CollisionMessage(pub Entity, pub Entity);
+
+fn tick_tag_cooldowns(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut query: Query<(Entity, &mut TagCooldown)>,
+) {
+    let dt = time.delta();
+    for (entity, mut cooldown) in &mut query {
+        if cooldown.0.tick(dt).is_finished() {
+            commands.entity(entity).remove::<TagCooldown>();
+        }
+    }
+}
+
+fn handle_tag_transfers(
+    mut commands: Commands,
+    mut collisions: MessageReader<CollisionMessage>,
+    it_query: Query<Entity, With<IsIt>>,
+    cooldowns: Query<&TagCooldown>,
+) {
+    let Some(it_entity) = it_query.iter().next() else {
+        return;
+    };
+
+    for &CollisionMessage(a, b) in collisions.read() {
+        let (old_it, new_it) = if a == it_entity {
+            (a, b)
+        } else if b == it_entity {
+            (b, a)
+        } else {
+            continue;
+        };
+
+        if cooldowns.contains(old_it) || cooldowns.contains(new_it) {
+            continue;
+        }
+
+        commands
+            .entity(old_it)
+            .remove::<IsIt>()
+            .insert(TagCooldown(Timer::from_seconds(
+                TAG_COOLDOWN_SECS,
+                TimerMode::Once,
+            )));
+        commands.entity(new_it).insert(IsIt);
+
+        break;
+    }
+}
+
+fn sync_character_colors(
+    mut query: Query<(&mut Sprite, Option<&Player>, Option<&IsIt>), With<Character>>,
+) {
+    for (mut sprite, player, is_it) in &mut query {
+        sprite.color = match (is_it.is_some(), player.is_some()) {
+            (true, true) => Color::srgb(1.0, 0.45, 0.20),
+            (true, false) => Color::srgb(0.95, 0.26, 0.26),
+            (false, true) => Color::srgb(0.35, 0.67, 0.97),
+            (false, false) => Color::srgb(0.41, 0.86, 0.49),
         }
     }
 }

@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Core 01: ECS Fundamentals, World, Archetypes &amp; Storage — Bevy 0.20 Core Concepts</title>
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <script src="../assets/lesson.js" defer></script>
+</head>
+<body data-course-id="bevy-core" data-lesson-id="01">
+  <header class="topbar">
+    <a class="brand" href="index.html">
+      <span class="brand-badge brand-badge-blue">C01</span>
+      <div class="brand-text">
+        <h1>ECS &amp; World Fundamentals</h1>
+        <p>Lesson 01 of 06 — Bevy 0.20 Core Concepts</p>
+      </div>
+    </a>
+    <nav class="nav-pills" aria-label="Lessons">
+      <a class="nav-pill" href="../index.html">← Docs</a>
+      <a class="nav-pill" href="index.html">Hub</a>
+      <a class="nav-pill active" data-lesson-pill="01" href="01-ecs-and-world.html">01</a>
+      <a class="nav-pill" data-lesson-pill="02" href="02-queries-and-change-detection.html">02</a>
+      <a class="nav-pill" data-lesson-pill="03" href="03-schedules-commands-and-ordering.html">03</a>
+      <a class="nav-pill" data-lesson-pill="04" href="04-messages-events-and-observers.html">04</a>
+      <a class="nav-pill" data-lesson-pill="05" href="05-hierarchies-and-relationships.html">05</a>
+      <a class="nav-pill" data-lesson-pill="06" href="06-plugins-states-and-assets.html">06</a>
+    </nav>
+    <div class="topbar-actions">
+      <button class="btn" id="toggleSolutionsBtn" type="button">Expand Solutions</button>
+      <button class="btn btn-done" id="markDoneBtn" type="button">Mark Complete</button>
+      <button class="btn" id="themeToggle" type="button">Light theme</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="lesson-hero">
+      <div class="lesson-eyebrow">
+        <span class="pill pill-bevy">World, Entity &amp; Component</span>
+        <span class="pill pill-physics">Archetypes &amp; SparseSet</span>
+        <span class="pill pill-rust">#[require], Resource &amp; Local&lt;T&gt;</span>
+      </div>
+      <h2>Core 01: ECS Fundamentals — <code>World</code>, Entities, Components &amp; Resources</h2>
+      <p class="lesson-lead">
+        Everything in Bevy lives inside a <code>World</code>. Understanding how Bevy actually stores Entities, Components, Resources, and <code>Local&lt;T&gt;</code> in memory makes queries, borrowing, and performance click immediately.
+      </p>
+    </div>
+
+    <div class="objectives-grid">
+      <div class="obj-card">
+        <h3 style="color: var(--blue);">Data-Oriented Design</h3>
+        <ul>
+          <li>Why ECS composition avoids OOP inheritance tangles</li>
+          <li>How <strong>Archetype Tables</strong> pack components for CPU cache locality</li>
+          <li>When <code>#[component(storage = "SparseSet")]</code> beats Table storage</li>
+        </ul>
+      </div>
+      <div class="obj-card">
+        <h3 style="color: var(--accent);">Bevy 0.20 Building Blocks</h3>
+        <ul>
+          <li>Generational <code>Entity</code> IDs (index + generation)</li>
+          <li><strong>Required Components</strong> (<code>#[require(...)]</code>)</li>
+          <li><code>Component</code> vs. <code>Resource</code> vs. <code>Local&lt;T&gt;</code></li>
+        </ul>
+      </div>
+      <div class="obj-card">
+        <h3 style="color: var(--purple);">Rust Concepts</h3>
+        <ul>
+          <li>Zero-Sized Types (ZSTs) as zero-byte markers</li>
+          <li><code>Send + Sync + 'static</code> component trait bounds</li>
+          <li><code>Default</code> and inline constructors in macro attributes</li>
+        </ul>
+      </div>
+    </div>
+
+    <section>
+      <h2>1. Think of <code>World</code> as an In-Memory Relational Database</h2>
+      <p>
+        In classic Object-Oriented game engines, you build inheritance trees: <code>GameObject → Character → Enemy → FlyingPoisonBoss</code>.
+        The moment you want a <em>flying treasure chest</em> or a <em>poisonous wall</em>, the hierarchy collapses into awkward base classes packed with unused fields.
+      </p>
+      <p>
+        <strong>ECS (Entity–Component–System)</strong> flips the model into a fast in-memory database called <code>World</code>:
+      </p>
+      <ul>
+        <li><strong><code>Entity</code> = Primary Key (64-bit ID):</strong> An entity has <em>no fields of its own</em>! It is literally a lightweight <code>Copy</code> ID consisting of a <strong>row index</strong> + a <strong>generation counter</strong>. If entity <code>3v0</code> is despawned and slot <code>3</code> is later recycled as <code>3v1</code>, stale references holding <code>3v0</code> safely fail lookup instead of corrupting the new object!</li>
+        <li><strong><code>Component</code> = Column Data:</strong> Small Rust structs, enums, or ZST markers attached to an entity. Any entity can mix and match any components at runtime.</li>
+        <li><strong><code>System</code> = Pure Query Function:</strong> Regular Rust functions that read/write only the exact component columns they ask for.</li>
+      </ul>
+
+      <div class="compare-grid">
+        <div class="compare-card">
+          <h4 style="color: var(--blue);">Table Storage (Default)</h4>
+          <p>Entities with the <strong>exact same set of Table components</strong> live side-by-side in one contiguous <strong>Archetype</strong> table.</p>
+          <ul>
+            <li><strong>Fastest iteration:</strong> CPU prefetcher streams tight contiguous arrays of <code>Transform</code> &amp; <code>Velocity</code>.</li>
+            <li><strong>Tradeoff:</strong> Adding/removing a Table component moves <em>all</em> of that entity's component data into a different Archetype table!</li>
+            <li><strong>Best for:</strong> Long-lived core components (<code>Transform</code>, <code>Velocity</code>, <code>Health</code>, <code>Sprite</code>).</li>
+          </ul>
+        </div>
+        <div class="compare-card">
+          <h4 style="color: var(--accent);">SparseSet Storage (Opt-In)</h4>
+          <p>Annotated with <code>#[component(storage = "SparseSet")]</code>. Stored in a side array indexed by Entity ID instead of moving the entity's Archetype row.</p>
+          <ul>
+            <li><strong>Fastest insert/remove:</strong> Adding or removing never copies the entity's other components!</li>
+            <li><strong>Tradeoff:</strong> Slightly slower random-access iteration than dense Archetype tables.</li>
+            <li><strong>Best for:</strong> Rapidly added/removed status tags (<code>Stunned</code>, <code>Poisoned</code>, <code>TagCooldown</code>, <code>IsIt</code>).</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- Interactive Archetype & SparseSet Visualizer -->
+      <div class="lab-card">
+        <div class="lab-header">
+          <div class="lab-title">Interactive Lab: Watch Archetype Table Migration vs. SparseSet</div>
+          <div class="lab-controls">
+            <span>Toggle components on Entity <strong>E1 (Hero)</strong> to see how Bevy stores it in memory</span>
+          </div>
+        </div>
+        <div class="lab-body-wide">
+          <div class="chip-row" id="archChips">
+            <button class="chip active" data-comp="Transform" data-kind="table" type="button">Transform (Table)</button>
+            <button class="chip active" data-comp="Velocity" data-kind="table" type="button">Velocity (Table)</button>
+            <button class="chip" data-comp="Health" data-kind="table" type="button">Health (Table)</button>
+            <button class="chip" data-comp="Poisoned" data-kind="sparse" type="button">Poisoned (SparseSet)</button>
+            <button class="chip" data-comp="Shielded" data-kind="sparse" type="button">Shielded (SparseSet)</button>
+          </div>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px;">
+            <div class="lab-readout" id="archTablesView"></div>
+            <div class="lab-readout" id="archSparseView"></div>
+          </div>
+          <div class="log-box" id="archLog"></div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>2. Required Components (<code>#[require(...)]</code>) in Bevy 0.20</h2>
+      <p>
+        Before Bevy 0.15, spawning anything required verbose <code>*Bundle</code> structs so you wouldn't accidentally forget <code>Transform</code> or <code>Visibility</code>.
+        In <strong>Bevy 0.20</strong>, components declare their own prerequisites with <code>#[require(...)]</code>!
+      </p>
+      <p>
+        <strong>Practical Example — RPG Dungeon Actors:</strong> Suppose every <code>Goblin</code> needs <code>Health(30)</code>, <code>Velocity::default()</code>, and <code>Transform::default()</code>. Declare those requirements directly on <code>Goblin</code>—and if a specific goblin needs custom health, passing <code>(Goblin, Health(90))</code> cleanly overrides the default!
+      </p>
+<pre><code class="language-rust">use bevy::prelude::*;
+
+#[derive(Component, Default)]
+pub struct Velocity(pub Vec2);
+
+#[derive(Component)]
+pub struct Health(pub i32);
+
+#[derive(Component)]
+#[require(
+    Transform,           // Uses Transform::default()
+    Velocity,            // Uses Velocity::default()
+    Health(30),          // Inline constructor value!
+)]
+pub struct Goblin;
+
+#[derive(Component)]
+#[component(storage = "SparseSet")] // Rapidly added &amp; removed during combat!
+pub struct Poisoned {
+    pub dps: i32,
+}
+
+fn spawn_dungeon(mut commands: Commands) {
+    // Automatically inserts Transform::default(), Velocity::default(), and Health(30)!
+    commands.spawn(Goblin);
+
+    // Explicitly overrides Health(30) with Health(90) and places it at (120, 40)!
+    commands.spawn((Goblin, Health(90), Transform::from_xyz(120.0, 40.0, 0.0)));
+}</code></pre>
+
+      <div class="callout callout-tag">
+        <div class="callout-title">How This Maps to Your Tag Game</div>
+        <p>
+          In <a href="../tag-game/01-arena-and-camera.html">Tag Lesson 01</a>, spawning <code>Sprite::from_color(...)</code> gave you a <code>Transform</code> and <code>Visibility</code> automatically because <code>Sprite</code> uses <code>#[require(Transform, Visibility, ...)]</code>!
+          And in <a href="../tag-game/04-tag-mechanics.html">Tag Lesson 04</a>, <code>IsIt</code> and <code>TagCooldown</code> are added and removed repeatedly during play—ideal candidates for <code>#[component(storage = "SparseSet")]</code>!
+        </p>
+      </div>
+    </section>
+
+    <section>
+      <h2>3. Where Does Data Live? <code>Component</code> vs. <code>Resource</code> vs. <code>Local&lt;T&gt;</code></h2>
+      <p>
+        Every piece of state in Bevy fits into one of three scopes:
+      </p>
+      <table class="ref-table">
+        <thead>
+          <tr>
+            <th>Scope</th>
+            <th>Bevy Type</th>
+            <th>How Systems Access It</th>
+            <th>Practical Examples</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Per-Entity</strong> (0..N instances)</td>
+            <td><code>#[derive(Component)]</code></td>
+            <td><code>Query&lt;&amp;T&gt;</code> / <code>Query&lt;&amp;mut T&gt;</code></td>
+            <td><code>Health</code>, <code>Velocity</code>, <code>Transform</code>, <code>Player</code></td>
+          </tr>
+          <tr>
+            <td><strong>Global Singleton</strong> (0 or 1 instance)</td>
+            <td><code>#[derive(Resource)]</code></td>
+            <td><code>Res&lt;T&gt;</code> / <code>ResMut&lt;T&gt;</code></td>
+            <td><code>Time</code>, <code>ScoreBoard</code>, <code>ArenaBounds</code>, <code>RoundPhase</code></td>
+          </tr>
+          <tr>
+            <td><strong>System-Private</strong> (1 per system)</td>
+            <td>Any <code>Default + Send + 'static</code></td>
+            <td><code>mut count: Local&lt;u32&gt;</code></td>
+            <td>Per-system debug frame counter, last-seen cache, scratch <code>Vec</code> buffer</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>Practical Example: Global <code>Resource</code> vs. System-Private <code>Local&lt;T&gt;</code></h3>
+<pre><code class="language-rust">#[derive(Resource, Default)]
+pub struct ScoreBoard {
+    pub gold: u32,
+}
+
+/// Uses `Local&lt;u32&gt;` for private frame counting — no other system can see or mutate it!
+fn periodic_score_logger(
+    score: Res&lt;ScoreBoard&gt;,
+    mut frame_counter: Local&lt;u32&gt;,
+) {
+    *frame_counter += 1;
+    if *frame_counter % 60 == 0 {
+        println!("Frame {}: total gold = {}", *frame_counter, score.gold);
+    }
+}</code></pre>
+      <div class="callout callout-rust">
+        <div class="callout-title">Rust Concept: Why Components &amp; Resources Must Be <code>Send + Sync + 'static</code></div>
+        <p>
+          Because Bevy automatically runs non-conflicting systems across multiple CPU threads, Rust's type system requires every <code>Component</code> and <code>Resource</code> to be safe to move across threads (<code>Send</code>), safe to read simultaneously from multiple threads (<code>Sync</code>), and free of temporary borrowed references (<code>'static</code>). Plain owned Rust structs and <code>Entity</code> IDs satisfy this automatically; types like <code>Rc&lt;T&gt;</code> do not (use <code>Arc&lt;T&gt;</code> instead if you need shared ownership).
+        </p>
+      </div>
+    </section>
+
+    <section>
+      <h2>4. Guided Practice Challenge</h2>
+      <div class="step-card">
+        <div class="step-header">
+          <span class="step-num">Challenge</span>
+          <h3>Design a Composable Projectile &amp; Burning-Status ECS</h3>
+        </div>
+        <p>
+          Try designing these types on paper (or in a scratch Bevy app) before opening the solution:
+        </p>
+        <ul class="api-list">
+          <li>Define a <code>Damage(pub i32)</code> component and a <code>Lifetime(pub Timer)</code> component.</li>
+          <li>Define a <code>Fireball</code> marker component that automatically <code>#[require(...)]</code>s <code>Transform</code>, <code>Damage(25)</code>, and a 2-second <code>Lifetime</code> via a helper constructor function <code>Lifetime::from_secs(2.0)</code>!</li>
+          <li>Define a <code>Burning</code> component using <code>SparseSet</code> storage (since enemies catch fire and extinguish frequently).</li>
+          <li>Write a <code>count_active_fireballs</code> system using <code>Local&lt;usize&gt;</code> to print a message <strong>only</strong> when the fireball count changes compared to the previous tick!</li>
+        </ul>
+
+        <details class="solution">
+          <summary>Challenge Reference Solution</summary>
+          <div class="solution-body">
+<pre><code class="language-rust">use bevy::prelude::*;
+
+#[derive(Component)]
+pub struct Damage(pub i32);
+
+#[derive(Component)]
+pub struct Lifetime(pub Timer);
+
+impl Lifetime {
+    pub fn from_secs(secs: f32) -> Self {
+        Self(Timer::from_seconds(secs, TimerMode::Once))
+    }
+}
+
+#[derive(Component)]
+#[require(Transform, Damage(25), Lifetime = Lifetime::from_secs(2.0))]
+pub struct Fireball;
+
+#[derive(Component)]
+#[component(storage = "SparseSet")]
+pub struct Burning {
+    pub damage_per_sec: i32,
+}
+
+fn log_fireball_count_changes(
+    fireballs: Query&lt;(), With&lt;Fireball&gt;&gt;,
+    mut last_count: Local&lt;usize&gt;,
+) {
+    let current = fireballs.iter().count();
+    if current != *last_count {
+        println!("Active fireballs: {} -&gt; {}", *last_count, current);
+        *last_count = current;
+    }
+}</code></pre>
+            <div class="rust-notes">
+              <strong>Rust &amp; Bevy 0.20 Highlights:</strong>
+              <ul>
+                <li><strong><code>#[require(Lifetime = Lifetime::from_secs(2.0))]</code>:</strong> Using <code>= expr</code> lets you initialize required components with any custom constructor expression when <code>Default</code> isn't enough!</li>
+                <li><strong><code>Local&lt;usize&gt;</code>:</strong> Automatically starts at <code>usize::default()</code> (<code>0</code>) on the first run of the system and persists across frames—without polluting global <code>World</code> resources!</li>
+              </ul>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <div class="checklist-card">
+        <h3>Self-Check Before Moving On</h3>
+        <label class="check-item">
+          <input type="checkbox" />
+          <span>I can explain why an <code>Entity</code> has both an index and a generation counter.</span>
+        </label>
+        <label class="check-item">
+          <input type="checkbox" />
+          <span>I know when to keep a component in default <code>Table</code> storage vs. opt into <code>SparseSet</code> storage.</span>
+        </label>
+        <label class="check-item">
+          <input type="checkbox" />
+          <span>I know when to choose <code>Component</code> vs. <code>Resource</code> vs. <code>Local&lt;T&gt;</code>.</span>
+        </label>
+      </div>
+    </section>
+
+    <footer class="lesson-footer">
+      <a class="footer-nav-link" href="index.html">
+        <span>← Back to</span>
+        <strong>Core Concepts Hub</strong>
+      </a>
+      <a class="footer-nav-link" href="02-queries-and-change-detection.html" style="text-align: right;">
+        <span>Next Lesson →</span>
+        <strong>Core 02: Queries &amp; Change Detection</strong>
+      </a>
+    </footer>
+  </main>
+
+  <script>
+    (function () {
+      const chipsWrap = document.getElementById("archChips");
+      const tablesView = document.getElementById("archTablesView");
+      const sparseView = document.getElementById("archSparseView");
+      const logBox = document.getElementById("archLog");
+      if (!chipsWrap) return;
+
+      const heroTable = new Set(["Transform", "Velocity"]);
+      const heroSparse = new Set();
+      const logs = ["Initial: E1 (Hero) starts in Archetype [Transform, Velocity] alongside E2 (NPC)."];
+
+      function render() {
+        const heroKey = Array.from(heroTable).sort().join(", ") || "(empty)";
+        const npcKey = "Transform, Velocity";
+        const sameTable = heroKey === npcKey;
+
+        let tHtml = `<div style="color:var(--blue);font-weight:700;margin-bottom:6px;">ARCHETYPE TABLES (Dense Contiguous Arrays)</div>`;
+        if (sameTable) {
+          tHtml += `<div class="readout-row"><span class="readout-key">[${npcKey}]</span><span class="readout-val" style="color:var(--green);">E1 (Hero), E2 (NPC)</span></div>`;
+        } else {
+          tHtml += `<div class="readout-row"><span class="readout-key">[${npcKey}]</span><span class="readout-val">E2 (NPC)</span></div>`;
+          tHtml += `<div class="readout-row"><span class="readout-key">[${heroKey}]</span><span class="readout-val" style="color:var(--accent);">E1 (Hero)</span></div>`;
+        }
+        tHtml += `<div class="readout-row"><span class="readout-key">[Transform, Wall]</span><span class="readout-val">E3 (Wall)</span></div>`;
+        tablesView.innerHTML = tHtml;
+
+        let sHtml = `<div style="color:var(--accent);font-weight:700;margin-bottom:6px;">SPARSESET SIDE TABLES (No Row Copy!)</div>`;
+        ["Poisoned", "Shielded"].forEach((c) => {
+          const has = heroSparse.has(c);
+          sHtml += `<div class="readout-row"><span class="readout-key">${c}</span><span class="readout-val" style="color:${has ? "var(--amber)" : "var(--text-muted)"};">${has ? "[E1 (Hero)]" : "(empty)"}</span></div>`;
+        });
+        sparseView.innerHTML = sHtml;
+
+        logBox.innerHTML = logs.slice(-5).map((l) => `<div>› ${l}</div>`).join("");
+      }
+
+      chipsWrap.addEventListener("click", (e) => {
+        const btn = e.target.closest("button[data-comp]");
+        if (!btn) return;
+        const comp = btn.getAttribute("data-comp");
+        const kind = btn.getAttribute("data-kind");
+
+        if (kind === "table") {
+          if (heroTable.has(comp)) {
+            heroTable.delete(comp);
+            btn.classList.remove("active");
+            logs.push(`Removed Table component <b>${comp}</b> → E1 migrated to Archetype [${Array.from(heroTable).sort().join(", ") || "empty"}] (copied remaining columns).`);
+          } else {
+            heroTable.add(comp);
+            btn.classList.add("active");
+            logs.push(`Inserted Table component <b>${comp}</b> → E1 migrated to Archetype [${Array.from(heroTable).sort().join(", ")}] (copied existing columns).`);
+          }
+        } else {
+          if (heroSparse.has(comp)) {
+            heroSparse.delete(comp);
+            btn.classList.remove("active-accent");
+            logs.push(`Removed SparseSet <b>${comp}</b> → instant O(1) swap-remove. E1 stayed in its Archetype table!`);
+          } else {
+            heroSparse.add(comp);
+            btn.classList.add("active-accent");
+            logs.push(`Inserted SparseSet <b>${comp}</b> → instant O(1) insert. E1's Transform/Velocity were NOT moved!`);
+          }
+        }
+        render();
+      });
+
+      render();
+    })();
+  </script>
+</body>
+</html>

@@ -109,6 +109,12 @@ a:hover {
   flex-wrap: wrap;
 }
 
+.brand-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
 .brand {
   display: flex;
   align-items: center;
@@ -135,6 +141,12 @@ a:hover {
   font-weight: 700;
   font-size: 13px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.brand-badge-blue {
+  background: var(--blue-soft);
+  border-color: var(--blue-border);
+  color: var(--blue);
 }
 
 .brand-text h1 {
@@ -195,6 +207,7 @@ a:hover {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
 }
 
 .btn {
@@ -225,10 +238,21 @@ a:hover {
   color: var(--accent);
 }
 
+.btn-blue {
+  background: var(--blue-soft);
+  border-color: var(--blue-border);
+  color: var(--blue);
+}
+
 .btn-done.completed {
   background: var(--green-soft);
   border-color: var(--green-border);
   color: var(--green);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 /* Main container */
@@ -272,6 +296,7 @@ a:hover {
 .pill-bevy { color: var(--accent); border-color: var(--accent-border); background: var(--accent-soft); }
 .pill-rust { color: var(--purple); border-color: var(--purple-border); background: var(--purple-soft); }
 .pill-milestone { color: var(--green); border-color: var(--green-border); background: var(--green-soft); }
+.pill-amber { color: var(--amber); border-color: var(--amber-border); background: var(--amber-soft); }
 
 .lesson-hero h2 {
   font-size: 30px;
@@ -321,6 +346,95 @@ a:hover {
 
 .obj-card li {
   margin-bottom: 5px;
+}
+
+/* Comparison 2-column grid */
+.compare-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 16px;
+  margin: 16px 0 24px;
+}
+
+.compare-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px 18px;
+}
+
+.compare-card h4 {
+  margin: 0 0 8px;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.compare-card p, .compare-card ul {
+  font-size: 13.5px;
+  color: var(--text-muted);
+  margin: 0 0 8px;
+}
+
+.compare-card ul {
+  padding-left: 18px;
+}
+
+/* Portal course cards */
+.portal-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 18px;
+  margin: 24px 0 36px;
+}
+
+.course-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 22px 24px;
+  text-decoration: none;
+  color: var(--text);
+  transition: border-color 0.15s, transform 0.12s;
+}
+
+.course-card:hover {
+  border-color: var(--accent-border);
+  transform: translateY(-2px);
+  text-decoration: none;
+}
+
+.course-card h3 {
+  margin: 10px 0 6px;
+  font-size: 19px;
+}
+
+.course-card p {
+  font-size: 14px;
+  color: var(--text-muted);
+  margin: 0;
+}
+
+.course-card-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.course-card-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: var(--text-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 /* Typography & Sections */
@@ -460,6 +574,12 @@ pre {
 }
 .callout-tip .callout-title { color: var(--amber); }
 
+.callout-tag {
+  border-color: var(--green-border);
+  background: var(--green-soft);
+}
+.callout-tag .callout-title { color: var(--green); }
+
 .callout p:last-child, .callout ul:last-child {
   margin-bottom: 0;
 }
@@ -516,6 +636,13 @@ pre {
   align-items: center;
 }
 
+.lab-body-wide {
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
 @media (max-width: 780px) {
   .lab-body {
     grid-template-columns: 1fr;
@@ -562,6 +689,56 @@ pre {
 
 .readout-key { color: var(--text-muted); }
 .readout-val { font-weight: 600; color: var(--text); }
+
+/* Interactive chips for Core labs */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chip {
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: var(--surface-2);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.chip.active {
+  background: var(--blue-soft);
+  color: var(--blue);
+  border-color: var(--blue-border);
+}
+
+.chip.active-accent {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent-border);
+}
+
+.chip.active-green {
+  background: var(--green-soft);
+  color: var(--green);
+  border-color: var(--green-border);
+}
+
+.log-box {
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  max-height: 185px;
+  overflow-y: auto;
+}
 
 /* Guided Building Block Cards */
 .step-card {
@@ -828,7 +1005,7 @@ details.solution[open] > summary::after {
 
 .progress-bar-track {
   flex: 1;
-  min-width: 200px;
+  min-width: 180px;
   height: 10px;
   border-radius: 999px;
   background: var(--surface-2);

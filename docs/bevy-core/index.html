@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bevy 0.20 Core Concepts — Interactive Course Hub</title>
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <script src="../assets/lesson.js" defer></script>
+</head>
+<body data-course-id="bevy-core">
+  <header class="topbar">
+    <a class="brand" href="index.html">
+      <span class="brand-badge brand-badge-blue">CORE</span>
+      <div class="brand-text">
+        <h1>Bevy 0.20 Core Concepts</h1>
+        <p>ECS, Queries, Schedules, Observers, Relationships &amp; Assets</p>
+      </div>
+    </a>
+    <nav class="nav-pills" aria-label="Lessons">
+      <a class="nav-pill" href="../index.html">← Docs</a>
+      <a class="nav-pill active" href="index.html">Hub</a>
+      <a class="nav-pill" data-lesson-pill="01" href="01-ecs-and-world.html">01</a>
+      <a class="nav-pill" data-lesson-pill="02" href="02-queries-and-change-detection.html">02</a>
+      <a class="nav-pill" data-lesson-pill="03" href="03-schedules-commands-and-ordering.html">03</a>
+      <a class="nav-pill" data-lesson-pill="04" href="04-messages-events-and-observers.html">04</a>
+      <a class="nav-pill" data-lesson-pill="05" href="05-hierarchies-and-relationships.html">05</a>
+      <a class="nav-pill" data-lesson-pill="06" href="06-plugins-states-and-assets.html">06</a>
+    </nav>
+    <div class="topbar-actions">
+      <button class="btn" id="themeToggle" type="button">Light theme</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="lesson-hero">
+      <div class="lesson-eyebrow">
+        <span class="pill pill-bevy">Bevy 0.20.1</span>
+        <span class="pill pill-physics">Core Engine Mental Model</span>
+        <span class="pill pill-rust">Rust Edition 2024</span>
+      </div>
+      <h2>Master Bevy's Core Architecture from First Principles</h2>
+      <p class="lesson-lead">
+        A 6-lesson interactive guide explaining <em>how</em> and <em>why</em> Bevy 0.20 works the way it does—using standalone practical Rust examples, interactive memory/schedule labs, guided practice challenges, and direct bridges back to your <a href="../tag-game/index.html">2D Tag project</a>.
+      </p>
+    </div>
+
+    <div class="progress-banner">
+      <div>
+        <strong style="font-size: 14px;">Core Concepts Progress</strong>
+        <div id="courseProgressLabel" style="font-size: 12.5px; color: var(--text-muted);">0 / 6 lessons completed (0%)</div>
+      </div>
+      <div class="progress-bar-track">
+        <div class="progress-bar-fill" id="courseProgressFill"></div>
+      </div>
+    </div>
+
+    <section>
+      <h2>The Six Pillars of Bevy 0.20</h2>
+      <div class="curriculum-grid">
+        <a class="lesson-row-card" data-lesson-card="01" href="01-ecs-and-world.html">
+          <div class="lesson-row-num">01</div>
+          <div class="lesson-row-body">
+            <h3>ECS Fundamentals: <code>World</code>, <code>Entity</code>, <code>Component</code>, <code>Resource</code> &amp; <code>Local</code></h3>
+            <p>Why composition beats OOP inheritance, generational entity IDs, Required Components (<code>#[require]</code>), Archetype Table vs. SparseSet storage, and global vs. system-private state.</p>
+            <span class="pill pill-bevy">Archetypes &amp; SparseSet</span>
+            <span class="pill pill-rust">ZSTs &amp; Composition</span>
+          </div>
+          <span style="color: var(--text-muted); font-size: 18px;">→</span>
+        </a>
+
+        <a class="lesson-row-card" data-lesson-card="02" href="02-queries-and-change-detection.html">
+          <div class="lesson-row-num">02</div>
+          <div class="lesson-row-body">
+            <h3>Queries, Disjointness, Modern Params &amp; Change Detection</h3>
+            <p><code>Query&lt;D, F&gt;</code> filters, <code>Single</code> / <code>Populated</code> / <code>ParamSet</code>, borrow-checker disjointness, pairwise iteration, and reactive zero-cost updates via <code>Added</code>, <code>Changed</code> &amp; <code>RemovedComponents</code>.</p>
+            <span class="pill pill-physics">Reactive Queries</span>
+            <span class="pill pill-rust">Aliasing &amp; Disjointness</span>
+          </div>
+          <span style="color: var(--text-muted); font-size: 18px;">→</span>
+        </a>
+
+        <a class="lesson-row-card" data-lesson-card="03" href="03-schedules-commands-and-ordering.html">
+          <div class="lesson-row-num">03</div>
+          <div class="lesson-row-body">
+            <h3>The Frame Loop, Schedules, <code>Commands</code> &amp; System Ordering</h3>
+            <p>Inside Bevy's <code>Main</code> schedule, automatic multi-core parallelism, <code>FixedUpdate</code> catch-up steps, <code>SystemSet</code> phase pipelines, <code>.run_if(...)</code> conditions, and deferred command flushing.</p>
+            <span class="pill pill-bevy">Main &amp; FixedUpdate</span>
+            <span class="pill pill-physics">Parallelism &amp; Sync Points</span>
+          </div>
+          <span style="color: var(--text-muted); font-size: 18px;">→</span>
+        </a>
+
+        <a class="lesson-row-card" data-lesson-card="04" href="04-messages-events-and-observers.html">
+          <div class="lesson-row-num">04</div>
+          <div class="lesson-row-body">
+            <h3>Communication Patterns: <code>Message</code>s vs. <code>Event</code>s &amp; <code>Observer</code>s</h3>
+            <p>Bevy 0.20's pull-based double-buffered <code>Message</code> streams vs. push-based immediate <code>Event</code> / <code>EntityEvent</code> observers, event bubbling, and lifecycle triggers (<code>On&lt;Add&lt;T&gt;&gt;</code>, <code>On&lt;Remove&lt;T&gt;&gt;</code>).</p>
+            <span class="pill pill-bevy">Message vs. Observer</span>
+            <span class="pill pill-rust">EventPattern &amp; Closures</span>
+          </div>
+          <span style="color: var(--text-muted); font-size: 18px;">→</span>
+        </a>
+
+        <a class="lesson-row-card" data-lesson-card="05" href="05-hierarchies-and-relationships.html">
+          <div class="lesson-row-num">05</div>
+          <div class="lesson-row-body">
+            <h3>Transforms, Parent-Child Hierarchies &amp; Custom Relationships</h3>
+            <p>Local <code>Transform</code> vs. world <code>GlobalTransform</code>, built-in <code>ChildOf</code> / <code>Children</code> hierarchies with <code>children![]</code>, and defining custom first-class <code>#[relationship]</code> graphs in Bevy 0.20.</p>
+            <span class="pill pill-physics">Transform Propagation</span>
+            <span class="pill pill-bevy">ChildOf &amp; Relationships</span>
+          </div>
+          <span style="color: var(--text-muted); font-size: 18px;">→</span>
+        </a>
+
+        <a class="lesson-row-card" data-lesson-card="06" href="06-plugins-states-and-assets.html">
+          <div class="lesson-row-num">06</div>
+          <div class="lesson-row-body">
+            <h3>Scaling Games: <code>Plugin</code>s, State Machines &amp; <code>Assets&lt;T&gt;</code></h3>
+            <p>Structuring real games with feature <code>Plugin</code> modules, combining <code>States</code> + <code>SubStates</code> + <code>ComputedStates</code>, and sharing textures, fonts, and procedural <code>Mesh2d</code> shapes via reference-counted <code>Handle&lt;T&gt;</code>.</p>
+            <span class="pill pill-milestone">App Architecture</span>
+            <span class="pill pill-bevy">Handles &amp; Mesh2d</span>
+          </div>
+          <span style="color: var(--text-muted); font-size: 18px;">→</span>
+        </a>
+      </div>
+    </section>
+
+    <section>
+      <h2>Quick Mental Model Cheat Sheet</h2>
+      <table class="ref-table">
+        <thead>
+          <tr>
+            <th>Question You Have While Building a Game</th>
+            <th>Bevy 0.20 Tool</th>
+            <th>Lesson</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>"Where do I store per-object data vs. one global setting vs. one system's private timer?"</td>
+            <td><code>Component</code> vs. <code>Resource</code> vs. <code>Local&lt;T&gt;</code></td>
+            <td><a href="01-ecs-and-world.html">Lesson 01</a></td>
+          </tr>
+          <tr>
+            <td>"How do I only run UI/color code when a value actually changed?"</td>
+            <td><code>Changed&lt;T&gt;</code>, <code>Added&lt;T&gt;</code>, <code>RemovedComponents&lt;T&gt;</code></td>
+            <td><a href="02-queries-and-change-detection.html">Lesson 02</a></td>
+          </tr>
+          <tr>
+            <td>"Why didn't my next query see the entity I just spawned with <code>Commands</code>?"</td>
+            <td>Deferred command queue &amp; <code>ApplyDeferred</code> sync points</td>
+            <td><a href="03-schedules-commands-and-ordering.html">Lesson 03</a></td>
+          </tr>
+          <tr>
+            <td>"Should two systems talk via <code>MessageWriter</code> or <code>commands.trigger</code> + <code>.observe</code>?"</td>
+            <td>Batched pull (<code>Message</code>) vs. immediate push (<code>Observer</code>)</td>
+            <td><a href="04-messages-events-and-observers.html">Lesson 04</a></td>
+          </tr>
+          <tr>
+            <td>"How do I attach a crown/health-bar to a moving player or link entities to a team?"</td>
+            <td><code>ChildOf</code> / <code>children![]</code> &amp; <code>#[relationship]</code></td>
+            <td><a href="05-hierarchies-and-relationships.html">Lesson 05</a></td>
+          </tr>
+          <tr>
+            <td>"How do I share one mesh/texture across 100 entities and split <code>main.rs</code> cleanly?"</td>
+            <td><code>Handle&lt;T&gt;</code> + <code>Assets&lt;T&gt;</code> + feature <code>Plugin</code>s</td>
+            <td><a href="06-plugins-states-and-assets.html">Lesson 06</a></td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Core 03: Frame Lifecycle, Schedules, Commands &amp; System Ordering — Bevy 0.20 Core Concepts</title>
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <script src="../assets/lesson.js" defer></script>
+</head>
+<body data-course-id="bevy-core" data-lesson-id="03">
+  <header class="topbar">
+    <a class="brand" href="index.html">
+      <span class="brand-badge brand-badge-blue">C03</span>
+      <div class="brand-text">
+        <h1>Schedules, Commands &amp; Ordering</h1>
+        <p>Lesson 03 of 06 — Bevy 0.20 Core Concepts</p>
+      </div>
+    </a>
+    <nav class="nav-pills" aria-label="Lessons">
+      <a class="nav-pill" href="../index.html">← Docs</a>
+      <a class="nav-pill" href="index.html">Hub</a>
+      <a class="nav-pill" data-lesson-pill="01" href="01-ecs-and-world.html">01</a>
+      <a class="nav-pill" data-lesson-pill="02" href="02-queries-and-change-detection.html">02</a>
+      <a class="nav-pill active" data-lesson-pill="03" href="03-schedules-commands-and-ordering.html">03</a>
+      <a class="nav-pill" data-lesson-pill="04" href="04-messages-events-and-observers.html">04</a>
+      <a class="nav-pill" data-lesson-pill="05" href="05-hierarchies-and-relationships.html">05</a>
+      <a class="nav-pill" data-lesson-pill="06" href="06-plugins-states-and-assets.html">06</a>
+    </nav>
+    <div class="topbar-actions">
+      <button class="btn" id="toggleSolutionsBtn" type="button">Expand Solutions</button>
+      <button class="btn btn-done" id="markDoneBtn" type="button">Mark Complete</button>
+      <button class="btn" id="themeToggle" type="button">Light theme</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="lesson-hero">
+      <div class="lesson-eyebrow">
+        <span class="pill pill-bevy">Main &amp; FixedUpdate Schedules</span>
+        <span class="pill pill-physics">Parallelism &amp; SystemSet</span>
+        <span class="pill pill-rust">Commands &amp; Run Conditions</span>
+      </div>
+      <h2>Core 03: The Frame Loop, Schedules, <code>Commands</code> &amp; System Ordering</h2>
+      <p class="lesson-lead">
+        When you call <code>app.add_systems(...)</code>, Bevy doesn't simply run functions top-to-bottom in registration order—it analyzes every system's Rust borrow signature to run non-conflicting systems in parallel across CPU cores. Here is how to control exact execution order and command flush points.
+      </p>
+    </div>
+
+    <div class="objectives-grid">
+      <div class="obj-card">
+        <h3 style="color: var(--blue);">Frame Architecture</h3>
+        <ul>
+          <li>Exact execution order of <code>Startup</code> and the <code>Main</code> frame loop</li>
+          <li>How the <code>FixedUpdate</code> accumulator steps <code>0×</code>, <code>1×</code>, or <code>2×</code> per frame</li>
+          <li>Why physics lives in <code>FixedUpdate</code> while UI/visuals live in <code>Update</code></li>
+        </ul>
+      </div>
+      <div class="obj-card">
+        <h3 style="color: var(--accent);">Ordering &amp; Gating</h3>
+        <ul>
+          <li><code>.before()</code>, <code>.after()</code>, <code>.chain()</code> &amp; <code>#[derive(SystemSet)]</code></li>
+          <li>Built-in &amp; custom <code>.run_if(...)</code> conditions</li>
+          <li><code>Commands</code> deferral &amp; automatic <code>ApplyDeferred</code> sync points</li>
+        </ul>
+      </div>
+      <div class="obj-card">
+        <h3 style="color: var(--purple);">Rust Concepts</h3>
+        <ul>
+          <li>Borrow-based automatic multi-threading (<code>&amp;T</code> vs. <code>&amp;mut T</code>)</li>
+          <li>Function items as run-condition predicates</li>
+          <li>Trait derives for schedule labels (<code>SystemSet</code>)</li>
+        </ul>
+      </div>
+    </div>
+
+    <section>
+      <h2>1. Inside a Single Bevy Frame</h2>
+      <p>
+        On launch, Bevy runs your startup schedules once (<code>StateTransition → PreStartup → Startup → PostStartup</code>). Then, on every rendered frame, Bevy's <code>Main</code> schedule steps through these sub-schedules in strict order:
+      </p>
+      <table class="ref-table">
+        <thead>
+          <tr>
+            <th>Schedule</th>
+            <th>Primary Purpose</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>First</code> &amp; <code>PreUpdate</code></td>
+            <td>Engine updates <code>Time</code>, reads OS keyboard/mouse input, runs UI/sprite picking hit-tests &amp; pointer observers.</td>
+          </tr>
+          <tr>
+            <td><code>StateTransition</code></td>
+            <td>Applies queued <code>NextState&lt;S&gt;</code> changes, runs <code>DespawnOnExit</code> / <code>OnExit</code>, then <code>OnEnter</code> schedules!</td>
+          </tr>
+          <tr>
+            <td><code>RunFixedMainLoop</code></td>
+            <td>Accumulates frame delta time and runs <code>FixedFirst → FixedPreUpdate → FixedUpdate → FixedPostUpdate → FixedLast</code> 0, 1, or more times at <strong>64 Hz</strong> (<code>15.625 ms</code> per step).</td>
+          </tr>
+          <tr>
+            <td><code>Update</code></td>
+            <td>Once per rendered frame: HUD updates, animations, camera smoothing, pause key toggles, visual polish.</td>
+          </tr>
+          <tr>
+            <td><code>PostUpdate</code> &amp; <code>Last</code></td>
+            <td>Engine propagates <code>Transform → GlobalTransform</code>, computes UI Flexbox layout, updates camera culling, prepares GPU render extraction.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <!-- Interactive Frame Lifecycle & FixedUpdate Accumulator Lab -->
+      <div class="lab-card">
+        <div class="lab-header">
+          <div class="lab-title">Interactive Lab: Render FPS vs. 64 Hz <code>FixedUpdate</code> Accumulator</div>
+          <div class="lab-controls">
+            <label>Simulated Monitor:
+              <select id="selFps" class="btn" style="padding: 4px 8px;">
+                <option value="30">30 FPS (33.3 ms laggy frame)</option>
+                <option value="60" selected>60 FPS (16.7 ms typical)</option>
+                <option value="144">144 FPS (6.9 ms high-refresh)</option>
+              </select>
+            </label>
+            <button class="btn btn-primary" id="btnStepFrame" type="button">Step 1 Render Frame →</button>
+            <button class="btn" id="btnResetSim" type="button">Reset</button>
+          </div>
+        </div>
+        <div class="lab-body-wide">
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px;" id="schedBoxes"></div>
+          <div class="lab-readout" id="accumReadout"></div>
+          <div class="log-box" id="schedLog"></div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>2. Automatic Parallelism, <code>SystemSet</code>s &amp; Run Conditions</h2>
+      <p>
+        Inside any schedule (like <code>Update</code>), Bevy inspects every system's parameters:
+      </p>
+      <ul>
+        <li>If System A asks for <code>Query&lt;&amp;Transform&gt;</code> and System B asks for <code>Query&lt;&amp;Transform&gt;</code>, both are immutable reads → Bevy runs them <strong>simultaneously on different CPU cores</strong>!</li>
+        <li>If System A writes <code>&amp;mut Transform</code> and System B reads <code>&amp;Transform</code>, Bevy guarantees they <strong>never race</strong>—<em>however</em>, without an explicit ordering constraint, Bevy is free to pick <strong>either</strong> A-then-B or B-then-A!</li>
+      </ul>
+      <p>
+        Whenever order matters (like <code>Input → Move → Collide → Confine</code>), use <code>.chain()</code> for local groups or <strong><code>SystemSet</code></strong> to define named phases across your whole codebase (even across different plugins!):
+      </p>
+<pre><code class="language-rust">use bevy::prelude::*;
+use bevy::time::common_conditions::on_timer;
+use std::time::Duration;
+
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub enum SimSet {
+    Input,
+    Movement,
+    Collision,
+    Rules,
+}
+
+#[derive(Component)]
+pub struct Player;
+
+/// Any function returning `bool` (with read-only system params!) is a valid `.run_if(...)` condition!
+fn player_exists(players: Query&lt;(), With&lt;Player&gt;&gt;) -&gt; bool {
+    !players.is_empty()
+}
+
+pub struct SimulationPlugin;
+
+impl Plugin for SimulationPlugin {
+    fn build(&amp;self, app: &amp;mut App) {
+        // 1. Define global phase ordering once
+        app.configure_sets(
+            FixedUpdate,
+            (SimSet::Input, SimSet::Movement, SimSet::Collision, SimSet::Rules).chain(),
+        );
+
+        // 2. Any plugin can drop systems into those phases without knowing about other plugins!
+        app.add_systems(FixedUpdate, read_input.in_set(SimSet::Input).run_if(player_exists))
+            .add_systems(FixedUpdate, integrate_motion.in_set(SimSet::Movement))
+            .add_systems(
+                Update,
+                spawn_wave_enemy.run_if(on_timer(Duration::from_secs(5))),
+            );
+    }
+}
+
+fn read_input() {}
+fn integrate_motion() {}
+fn spawn_wave_enemy() {}</code></pre>
+    </section>
+
+    <section>
+      <h2>3. Deferred <code>Commands</code> &amp; Sync Points (<code>ApplyDeferred</code>)</h2>
+      <p>
+        Why can't a system call <code>world.spawn(...)</code> immediately while other systems are iterating Archetype tables on other CPU threads? Because resizing component tables mid-iteration would invalidate memory pointers!
+      </p>
+      <p>
+        Instead, <code>Commands</code> pushes lightweight instructions (<code>Spawn</code>, <code>Insert</code>, <code>Remove</code>, <code>Despawn</code>, <code>InsertResource</code>) into a thread-local queue. Bevy flushes those queues at <strong>sync points</strong>:
+      </p>
+      <ul>
+        <li><strong>Between schedules:</strong> Everything queued in <code>OnEnter</code> is flushed before <code>FixedUpdate</code> or <code>Update</code> runs.</li>
+        <li><strong>Between explicitly ordered systems:</strong> If System A takes <code>Commands</code> and System B is ordered <code>.after(A)</code> (or chained <code>(A, B).chain()</code>), Bevy <strong>automatically</strong> inserts an <code>ApplyDeferred</code> flush between A and B!</li>
+        <li><strong>NEVER inside the same system:</strong> Inside System A itself, calling <code>commands.entity(e).insert(Stunned)</code> does <em>not</em> make <code>Stunned</code> visible to A's own queries on the next line of the same loop!</li>
+      </ul>
+
+      <div class="callout callout-tag">
+        <div class="callout-title">How This Maps to Your Tag Game</div>
+        <p>
+          Remember <a href="../tag-game/04-tag-mechanics.html">Tag Lesson 04's Trap #2</a>? Because <code>commands.entity(old_it).remove::&lt;IsIt&gt;()</code> is deferred until after <code>handle_tag_transfers</code> finishes, calling <code>break;</code> after one transfer ensures Bevy's automatic sync point flushes <code>IsIt</code> and <code>TagCooldown</code> cleanly before <code>update_round_phase</code> (next in the <code>.chain()</code>!) or the next tick inspects the world!
+        </p>
+      </div>
+    </section>
+
+    <section>
+      <h2>4. Guided Practice Challenge</h2>
+      <div class="step-card">
+        <div class="step-header">
+          <span class="step-num">Challenge</span>
+          <h3>Order a 2-Step Spawn-Then-Inspect Pipeline &amp; Gate with <code>.run_if</code></h3>
+        </div>
+        <ul class="api-list">
+          <li>Define a <code>Resource</code> <code>WaveActive(pub bool)</code>.</li>
+          <li>Write a custom run condition <code>fn is_wave_active(wave: Res&lt;WaveActive&gt;) -&gt; bool</code>.</li>
+          <li>Imagine <code>spawn_loot(mut commands: Commands)</code> spawns a new <code>Loot</code> entity, and <code>log_loot(q: Query&lt;Entity, Added&lt;Loot&gt;&gt;)</code> logs newly spawned loot on the <strong>exact same frame</strong>. How do you register them on <code>Update</code> so <code>log_loot</code> sees the spawned entity immediately AND both only run while <code>WaveActive(true)</code>?</li>
+        </ul>
+
+        <details class="solution">
+          <summary>Challenge Reference Solution</summary>
+          <div class="solution-body">
+<pre><code class="language-rust">#[derive(Resource, Default)]
+pub struct WaveActive(pub bool);
+
+#[derive(Component)]
+pub struct Loot;
+
+fn is_wave_active(wave: Res&lt;WaveActive&gt;) -&gt; bool {
+    wave.0
+}
+
+fn spawn_loot(mut commands: Commands) {
+    commands.spawn(Loot);
+}
+
+fn log_loot(new_loot: Query&lt;Entity, Added&lt;Loot&gt;&gt;) {
+    for entity in &amp;new_loot {
+        println!("Spawned loot {entity:?} on this exact frame!");
+    }
+}
+
+// In App setup:
+// `.chain()` guarantees `spawn_loot` -&gt; automatic `ApplyDeferred` flush -&gt; `log_loot`!
+// Applying `.run_if(is_wave_active)` to the tuple gates BOTH systems cleanly.
+fn register_loot(app: &amp;mut App) {
+    app.insert_resource(WaveActive(true))
+        .add_systems(Update, (spawn_loot, log_loot).chain().run_if(is_wave_active));
+}</code></pre>
+            <div class="rust-notes">
+              <strong>Bevy Scheduling Superpower:</strong>
+              <ul>
+                <li>Because <code>spawn_loot</code> takes <code>Commands</code> and <code>log_loot</code> is chained after it, Bevy automatically inserts an <code>ApplyDeferred</code> flush between them—so <code>log_loot</code> sees <code>Added&lt;Loot&gt;</code> on the very same frame!</li>
+                <li>Without <code>.chain()</code> (or <code>.after(spawn_loot)</code>), <code>log_loot</code> might run before or in parallel with <code>spawn_loot</code> and miss the entity until next frame.</li>
+              </ul>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <div class="checklist-card">
+        <h3>Self-Check Before Moving On</h3>
+        <label class="check-item">
+          <input type="checkbox" />
+          <span>I can trace a frame through <code>PreUpdate → StateTransition → FixedUpdate → Update → PostUpdate</code>.</span>
+        </label>
+        <label class="check-item">
+          <input type="checkbox" />
+          <span>I know why <code>FixedUpdate</code> may run 0 times on a 144 Hz frame or 2 times on a 30 Hz frame.</span>
+        </label>
+        <label class="check-item">
+          <input type="checkbox" />
+          <span>I understand when Bevy flushes deferred <code>Commands</code> and how <code>SystemSet</code> orders phases across plugins.</span>
+        </label>
+      </div>
+    </section>
+
+    <footer class="lesson-footer">
+      <a class="footer-nav-link" href="02-queries-and-change-detection.html">
+        <span>← Previous Lesson</span>
+        <strong>Core 02: Queries &amp; Change Detection</strong>
+      </a>
+      <a class="footer-nav-link" href="04-messages-events-and-observers.html" style="text-align: right;">
+        <span>Next Lesson →</span>
+        <strong>Core 04: Messages vs. Observers</strong>
+      </a>
+    </footer>
+  </main>
+
+  <script>
+    (function () {
+      const selFps = document.getElementById("selFps");
+      const btnStep = document.getElementById("btnStepFrame");
+      const btnReset = document.getElementById("btnResetSim");
+      const boxes = document.getElementById("schedBoxes");
+      const readout = document.getElementById("accumReadout");
+      const logBox = document.getElementById("schedLog");
+      if (!selFps) return;
+
+      const FIXED_MS = 1000 / 64; // 15.625 ms
+      let frame = 0;
+      let accum = 0;
+      let totalFixed = 0;
+      let lastSteps = 0;
+      let logs = ["Ready. FixedUpdate timestep = 15.625 ms (64 Hz). Click 'Step 1 Render Frame'!"];
+
+      function render() {
+        const stages = [
+          { name: "PreUpdate", sub: "Input & Picking", active: frame > 0 },
+          { name: "StateTransition", sub: "OnExit / OnEnter", active: frame > 0 },
+          { name: `FixedUpdate ×${lastSteps}`, sub: `${(lastSteps * FIXED_MS).toFixed(1)} ms sim`, active: lastSteps > 0, highlight: true },
+          { name: "Update", sub: "HUD & Visuals", active: frame > 0 },
+          { name: "PostUpdate", sub: "GlobalTransform & UI", active: frame > 0 },
+        ];
+
+        boxes.innerHTML = stages.map((s) => {
+          const border = s.highlight && s.active ? "var(--accent-border)" : s.active ? "var(--green-border)" : "var(--border)";
+          const bg = s.highlight && s.active ? "var(--accent-soft)" : s.active ? "var(--green-soft)" : "var(--surface-2)";
+          const col = s.highlight && s.active ? "var(--accent)" : s.active ? "var(--green)" : "var(--text-muted)";
+          return `<div style="border:1px solid ${border};background:${bg};border-radius:8px;padding:10px;text-align:center;">
+            <div style="font-family:ui-monospace,monospace;font-size:12px;font-weight:700;color:${col};">${s.name}</div>
+            <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">${s.sub}</div>
+          </div>`;
+        }).join("");
+
+        const fps = Number(selFps.value);
+        const dtMs = 1000 / fps;
+        readout.innerHTML = `
+          <div class="readout-row"><span class="readout-key">Render Frame #:</span><span class="readout-val">${frame} (dt = ${dtMs.toFixed(2)} ms @ ${fps} FPS)</span></div>
+          <div class="readout-row"><span class="readout-key">FixedUpdate Steps This Frame:</span><span class="readout-val" style="color:var(--accent);">${lastSteps}</span></div>
+          <div class="readout-row"><span class="readout-key">Leftover Overstep Accumulator:</span><span class="readout-val">${accum.toFixed(2)} ms / 15.63 ms</span></div>
+          <div class="readout-row"><span class="readout-key">Total Physics Ticks Simulated:</span><span class="readout-val" style="color:var(--green);">${totalFixed}</span></div>
+        `;
+        logBox.innerHTML = logs.slice(-5).map((l) => `<div>› ${l}</div>`).join("");
+      }
+
+      btnStep.addEventListener("click", () => {
+        const fps = Number(selFps.value);
+        const dtMs = 1000 / fps;
+        frame += 1;
+        accum += dtMs;
+        let steps = 0;
+        while (accum >= FIXED_MS) {
+          accum -= FIXED_MS;
+          steps += 1;
+          totalFixed += 1;
+        }
+        lastSteps = steps;
+        logs.push(`Frame #${frame} (+${dtMs.toFixed(1)} ms): ran FixedUpdate <b>${steps}×</b> (Commands flushed after each step), leftover = ${accum.toFixed(2)} ms.`);
+        render();
+      });
+
+      btnReset.addEventListener("click", () => {
+        frame = 0; accum = 0; totalFixed = 0; lastSteps = 0;
+        logs = ["Reset simulation."];
+        render();
+      });
+
+      render();
+    })();
+  </script>
+</body>
+</html>

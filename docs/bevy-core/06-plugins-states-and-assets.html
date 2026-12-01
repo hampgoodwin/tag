@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Core 06: Plugins, State Machines &amp; Assets — Bevy 0.20 Core Concepts</title>
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <script src="../assets/lesson.js" defer></script>
+</head>
+<body data-course-id="bevy-core" data-lesson-id="06">
+  <header class="topbar">
+    <a class="brand" href="index.html">
+      <span class="brand-badge brand-badge-blue">C06</span>
+      <div class="brand-text">
+        <h1>Plugins, States &amp; Assets</h1>
+        <p>Lesson 06 of 06 — Bevy 0.20 Core Concepts</p>
+      </div>
+    </a>
+    <nav class="nav-pills" aria-label="Lessons">
+      <a class="nav-pill" href="../index.html">← Docs</a>
+      <a class="nav-pill" href="index.html">Hub</a>
+      <a class="nav-pill" data-lesson-pill="01" href="01-ecs-and-world.html">01</a>
+      <a class="nav-pill" data-lesson-pill="02" href="02-queries-and-change-detection.html">02</a>
+      <a class="nav-pill" data-lesson-pill="03" href="03-schedules-commands-and-ordering.html">03</a>
+      <a class="nav-pill" data-lesson-pill="04" href="04-messages-events-and-observers.html">04</a>
+      <a class="nav-pill" data-lesson-pill="05" href="05-hierarchies-and-relationships.html">05</a>
+      <a class="nav-pill active" data-lesson-pill="06" href="06-plugins-states-and-assets.html">06</a>
+    </nav>
+    <div class="topbar-actions">
+      <button class="btn" id="toggleSolutionsBtn" type="button">Expand Solutions</button>
+      <button class="btn btn-done" id="markDoneBtn" type="button">Mark Complete</button>
+      <button class="btn" id="themeToggle" type="button">Light theme</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="lesson-hero">
+      <div class="lesson-eyebrow">
+        <span class="pill pill-milestone">Plugin Modules</span>
+        <span class="pill pill-bevy">States, SubStates &amp; ComputedStates</span>
+        <span class="pill pill-physics">Assets&lt;T&gt;, Handle&lt;T&gt; &amp; Mesh2d</span>
+      </div>
+      <h2>Core 06: Scaling Real Games — <code>Plugin</code>s, State Machines &amp; <code>Assets&lt;T&gt;</code></h2>
+      <p class="lesson-lead">
+        As your game grows from a single file into menus, maps, shapes, sounds, and physics, three Bevy pillars keep complexity flat: <strong>Plugins</strong> for modular code organization, <strong>Hierarchical States</strong> for lifecycle control, and <strong>Reference-Counted Assets</strong> for sharing GPU data cheaply.
+      </p>
+    </div>
+
+    <div class="objectives-grid">
+      <div class="obj-card">
+        <h3 style="color: var(--blue);">Modular Plugins</h3>
+        <ul>
+          <li>Wrapping each game feature in <code>impl Plugin</code></li>
+          <li>Rust module trees (<code>src/arena.rs</code>, <code>pub(crate)</code>)</li>
+          <li>Configuring <code>DefaultPlugins.set(...)</code></li>
+        </ul>
+      </div>
+      <div class="obj-card">
+        <h3 style="color: var(--accent);">Full State Toolkit</h3>
+        <ul>
+          <li><code>States</code> vs. <code>SubStates</code> vs. <code>ComputedStates</code></li>
+          <li><code>NextState::set</code> (runs same-state transitions) vs. <code>set_if_different</code></li>
+          <li>Zero-leak cleanup with <code>DespawnOnExit</code></li>
+        </ul>
+      </div>
+      <div class="obj-card">
+        <h3 style="color: var(--purple);">Asset Pipeline</h3>
+        <ul>
+          <li><code>AssetServer::load("path")</code> async disk loading</li>
+          <li><code>ResMut&lt;Assets&lt;T&gt;&gt;</code> procedural assets (<code>Mesh2d</code> + <code>ColorMaterial</code>)</li>
+          <li>Why cloning a <code>Handle&lt;T&gt;</code> copies an ID, never the GPU texture!</li>
+        </ul>
+      </div>
+    </div>
+
+    <section>
+      <h2>1. Organizing Code with Feature <code>Plugin</code>s</h2>
+      <p>
+        Even Bevy's own engine is just a collection of plugins (<code>DefaultPlugins</code> is a <code>PluginGroup</code> bundling ~30 plugins like <code>WindowPlugin</code>, <code>SpritePlugin</code>, <code>UiPlugin</code>, and <code>StatesPlugin</code>).
+        Splitting a growing <code>src/main.rs</code> into feature modules makes each system easy to find and test:
+      </p>
+<pre><code class="language-rust">// src/main.rs — crisp, declarative table of contents for your entire game!
+mod arena;
+mod physics;
+mod tag;
+mod menus;
+
+use bevy::prelude::*;
+
+fn main() {
+    App::new()
+        .add_plugins(DefaultPlugins)
+        .add_plugins((
+            arena::ArenaPlugin,
+            physics::PhysicsPlugin,
+            tag::TagPlugin,
+            menus::MenusPlugin,
+        ))
+        .run();
+}</code></pre>
+      <p>
+        Inside <code>src/arena.rs</code>, define <code>pub struct ArenaPlugin;</code> and implement <code>impl Plugin for ArenaPlugin</code> to register only arena resources and systems. Use <code>pub(crate)</code> on components/resources that sibling modules (like <code>physics.rs</code>) need to query, keeping internal helper functions private!
+      </p>
+    </section>
+
+    <section>
+      <h2>2. States, <code>SubStates</code> &amp; <code>ComputedStates</code></h2>
+      <p>
+        Bevy 0.20 offers three composable kinds of states:
+      </p>
+      <table class="ref-table">
+        <thead>
+          <tr>
+            <th>Kind</th>
+            <th>How It Changes</th>
+            <th>Ideal Use Case</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>#[derive(States)]</code></td>
+            <td>Manually via <code>NextState&lt;S&gt;</code></td>
+            <td>Top-level app screen (<code>MainMenu</code>, <code>Playing</code>, <code>GameOver</code>)</td>
+          </tr>
+          <tr>
+            <td><code>#[derive(SubStates)]</code></td>
+            <td>Exists only when parent matches <code>#[source(...)]</code>; manually mutable while active</td>
+            <td><code>PlayState::Running | Paused</code> inside <code>AppState::Playing</code></td>
+          </tr>
+          <tr>
+            <td><code>impl ComputedStates</code></td>
+            <td><strong>Read-only</strong>; automatically recomputed whenever source state(s) change</td>
+            <td>Derived flags like <code>InAnyMenu</code> (true in both <code>MainMenu</code> and <code>GameOver</code>!)</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>Practical Example A: Deriving a <code>ComputedStates</code></h3>
+<pre><code class="language-rust">use bevy::prelude::*;
+
+#[derive(States, Default, Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum AppState {
+    #[default]
+    MainMenu,
+    Playing,
+    GameOver,
+}
+
+/// Exists automatically whenever AppState is MainMenu OR GameOver!
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct InAnyMenu;
+
+impl ComputedStates for InAnyMenu {
+    type SourceStates = AppState;
+
+    fn compute(sources: AppState) -&gt; Option&lt;Self&gt; {
+        match sources {
+            AppState::MainMenu | AppState::GameOver =&gt; Some(InAnyMenu),
+            AppState::Playing =&gt; None,
+        }
+    }
+}
+
+// Register with:
+// app.init_state::&lt;AppState&gt;().add_computed_state::&lt;InAnyMenu&gt;();
+// Then gate shared menu animations or music cleanly with `.run_if(in_state(InAnyMenu))`!</code></pre>
+    </section>
+
+    <section>
+      <h2>3. The Asset System: <code>Assets&lt;T&gt;</code>, <code>Handle&lt;T&gt;</code> &amp; Procedural <code>Mesh2d</code></h2>
+      <p>
+        Suppose you spawn 200 asteroid sprites or 50 circular characters. If every entity owned its own copy of a 4 MB texture or vertex buffer, you'd burn 800 MB of RAM instantly!
+      </p>
+      <p>
+        Instead, Bevy stores heavy assets once inside a central <code>Assets&lt;T&gt;</code> resource (e.g., <code>Assets&lt;Image&gt;</code>, <code>Assets&lt;Mesh&gt;</code>, <code>Assets&lt;ColorMaterial&gt;</code>, <code>Assets&lt;Font&gt;</code>) and hands entities a tiny, reference-counted <strong><code>Handle&lt;T&gt;</code></strong>:
+      </p>
+      <ul>
+        <li>Cloning a <code>Handle&lt;T&gt;</code> (<code>mesh_handle.clone()</code>) is as cheap as incrementing an atomic counter (just like Rust's <code>Arc&lt;T&gt;</code>)—it shares the single GPU resource!</li>
+        <li>When the <strong>last</strong> strong <code>Handle&lt;T&gt;</code> is dropped (e.g., all entities using it despawn), Bevy automatically frees the asset from RAM &amp; GPU memory!</li>
+        <li><strong>Disk files:</strong> <code>let img: Handle&lt;Image&gt; = asset_server.load("sprites/hero.png");</code> loads asynchronously from your project's <code>assets/</code> folder without freezing the game.</li>
+        <li><strong>Procedural 2D shapes:</strong> Create crisp circles, capsules, or polygons in code with <code>meshes.add(Circle::new(14.0))</code> + <code>materials.add(ColorMaterial::from_color(...))</code>!</li>
+      </ul>
+
+      <!-- Interactive Handle Ref-Count Visualizer -->
+      <div class="lab-card">
+        <div class="lab-header">
+          <div class="lab-title">Interactive Lab: Reference-Counted <code>Handle&lt;Mesh&gt;</code> &amp; <code>Assets&lt;Mesh&gt;</code></div>
+          <div class="lab-controls">
+            <button class="btn btn-primary" id="btnSpawnCircle" type="button">Spawn Entity (Clone Handle)</button>
+            <button class="btn" id="btnDespawnCircle" type="button">Despawn Last Entity</button>
+          </div>
+        </div>
+        <div class="lab-body-wide">
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px;">
+            <div class="lab-readout" id="assetStoreView"></div>
+            <div class="lab-readout" id="handleOwnersView"></div>
+          </div>
+          <div class="log-box" id="assetLog"></div>
+        </div>
+      </div>
+
+      <h3>Practical Example B: Spawning 10 Circles Sharing ONE <code>Mesh</code> &amp; ONE <code>ColorMaterial</code></h3>
+<pre><code class="language-rust">use bevy::prelude::*;
+
+fn spawn_shared_circles(
+    mut commands: Commands,
+    mut meshes: ResMut&lt;Assets&lt;Mesh&gt;&gt;,
+    mut materials: ResMut&lt;Assets&lt;ColorMaterial&gt;&gt;,
+) {
+    // Allocate geometry and material ONCE in GPU asset storage:
+    let circle_mesh: Handle&lt;Mesh&gt; = meshes.add(Circle::new(14.0));
+    let green_mat: Handle&lt;ColorMaterial&gt; =
+        materials.add(ColorMaterial::from_color(Color::srgb(0.41, 0.86, 0.49)));
+
+    for i in 0..10 {
+        let x = -225.0 + i as f32 * 50.0;
+        commands.spawn((
+            // Cheap handle clones — all 10 entities share the exact same mesh &amp; material!
+            Mesh2d(circle_mesh.clone()),
+            MeshMaterial2d(green_mat.clone()),
+            Transform::from_xyz(x, 0.0, 2.0),
+        ));
+    }
+}</code></pre>
+
+      <div class="callout callout-tag">
+        <div class="callout-title">How This Maps to Your Tag Game (Future Upgrades!)</div>
+        <p>
+          Once you finish <a href="../tag-game/07-menus-pause-and-game-over.html">Tag Lesson 07</a>, you now have every core tool needed to evolve Tag further:
+          split your game into <code>ArenaPlugin</code> / <code>PhysicsPlugin</code> / <code>TagPlugin</code> / <code>MenusPlugin</code>, swap squares for <code>Mesh2d(Circle::new(14.0))</code> pucks (or load custom PNG textures via <code>AssetServer</code>!), and add obstacle maps cleanly inside <code>ArenaPlugin</code>!
+        </p>
+      </div>
+    </section>
+
+    <section>
+      <h2>4. Guided Practice Challenge</h2>
+      <div class="step-card">
+        <div class="step-header">
+          <span class="step-num">Challenge</span>
+          <h3>Cache Shared Handles in a <code>Resource</code> Inside a Feature <code>Plugin</code></h3>
+        </div>
+        <p>
+          If you spawn bullets or power-ups dynamically <em>during gameplay</em>, you don't want to call <code>meshes.add(Circle::new(6.0))</code> every time a bullet fires (that would allocate a brand-new duplicate mesh every shot!).
+        </p>
+        <ul class="api-list">
+          <li>Define a <code>Resource</code> <code>BulletAssets { pub mesh: Handle&lt;Mesh&gt;, pub material: Handle&lt;ColorMaterial&gt; }</code>.</li>
+          <li>Write a <code>BulletPlugin</code> whose <code>Startup</code> system creates the mesh and material <strong>once</strong> and inserts <code>BulletAssets</code>.</li>
+          <li>Write a <code>fire_bullet</code> system that reads <code>assets: Res&lt;BulletAssets&gt;</code> and clones the cached handles whenever <kbd>Space</kbd> is pressed!</li>
+        </ul>
+
+        <details class="solution">
+          <summary>Challenge Reference Solution</summary>
+          <div class="solution-body">
+<pre><code class="language-rust">use bevy::prelude::*;
+
+#[derive(Resource)]
+pub struct BulletAssets {
+    pub mesh: Handle&lt;Mesh&gt;,
+    pub material: Handle&lt;ColorMaterial&gt;,
+}
+
+pub struct BulletPlugin;
+
+impl Plugin for BulletPlugin {
+    fn build(&amp;self, app: &amp;mut App) {
+        app.add_systems(Startup, setup_bullet_assets)
+            .add_systems(Update, fire_bullet);
+    }
+}
+
+fn setup_bullet_assets(
+    mut commands: Commands,
+    mut meshes: ResMut&lt;Assets&lt;Mesh&gt;&gt;,
+    mut materials: ResMut&lt;Assets&lt;ColorMaterial&gt;&gt;,
+) {
+    commands.insert_resource(BulletAssets {
+        mesh: meshes.add(Circle::new(6.0)),
+        material: materials.add(ColorMaterial::from_color(Color::srgb(1.0, 0.85, 0.30))),
+    });
+}
+
+fn fire_bullet(
+    mut commands: Commands,
+    keyboard: Res&lt;ButtonInput&lt;KeyCode&gt;&gt;,
+    assets: Res&lt;BulletAssets&gt;,
+) {
+    if keyboard.just_pressed(KeyCode::Space) {
+        commands.spawn((
+            Mesh2d(assets.mesh.clone()),
+            MeshMaterial2d(assets.material.clone()),
+            Transform::from_xyz(0.0, 0.0, 3.0),
+        ));
+    }
+}</code></pre>
+            <div class="rust-notes">
+              <strong>Why Keep <code>BulletAssets</code> as a Resource?</strong>
+              <ul>
+                <li>Because the resource itself holds a strong <code>Handle&lt;Mesh&gt;</code>, the bullet mesh stays pre-warmed in GPU memory even when zero bullets are currently on screen—avoiding allocation stalls when the player starts firing!</li>
+              </ul>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <div class="checklist-card">
+        <h3>Course Completion Self-Check</h3>
+        <label class="check-item">
+          <input type="checkbox" />
+          <span>I can organize a Bevy project into clean feature <code>Plugin</code> modules.</span>
+        </label>
+        <label class="check-item">
+          <input type="checkbox" />
+          <span>I know when to reach for <code>States</code>, <code>SubStates</code>, and <code>ComputedStates</code>.</span>
+        </label>
+        <label class="check-item">
+          <input type="checkbox" />
+          <span>I understand why entities hold reference-counted <code>Handle&lt;T&gt;</code>s into <code>Assets&lt;T&gt;</code> rather than owning raw GPU buffers.</span>
+        </label>
+      </div>
+    </section>
+
+    <footer class="lesson-footer">
+      <a class="footer-nav-link" href="05-hierarchies-and-relationships.html">
+        <span>← Previous Lesson</span>
+        <strong>Core 05: Hierarchies &amp; Relationships</strong>
+      </a>
+      <a class="footer-nav-link" href="../tag-game/index.html" style="text-align: right;">
+        <span>Apply Your Skills →</span>
+        <strong>Build 2D Tag Course</strong>
+      </a>
+    </footer>
+  </main>
+
+  <script>
+    (function () {
+      const storeView = document.getElementById("assetStoreView");
+      const ownersView = document.getElementById("handleOwnersView");
+      const logBox = document.getElementById("assetLog");
+      if (!storeView) return;
+
+      let nextId = 1;
+      let owners = ["E1 (Circle)", "E2 (Circle)"];
+      let assetAlive = true;
+      let logs = ["Assets&lt;Mesh&gt; allocated Mesh#0 (Circle r=14) ONCE. E1 and E2 hold cloned Handle&lt;Mesh&gt; IDs."];
+
+      function render() {
+        const refs = owners.length;
+        storeView.innerHTML = `
+          <div style="color:var(--blue);font-weight:700;margin-bottom:6px;">Assets&lt;Mesh&gt; GPU STORE</div>
+          <div class="readout-row"><span class="readout-key">Asset ID:</span><span class="readout-val">Mesh#0 (Circle r=14)</span></div>
+          <div class="readout-row"><span class="readout-key">Strong Ref Count:</span><span class="readout-val" style="color:${refs > 0 ? "var(--green)" : "var(--accent)"};">${refs}</span></div>
+          <div class="readout-row"><span class="readout-key">Status in VRAM:</span><span class="readout-val" style="color:${assetAlive ? "var(--green)" : "var(--accent)"};">${assetAlive ? "LOADED (1 single copy)" : "FREED (refcount == 0!)"}</span></div>
+        `;
+
+        ownersView.innerHTML = `
+          <div style="color:var(--accent);font-weight:700;margin-bottom:6px;">ENTITIES HOLDING Handle&lt;Mesh&gt;</div>
+          ${owners.length === 0
+            ? `<div style="color:var(--text-muted);font-size:12px;">(no live entities — spawn one to re-allocate Mesh#0)</div>`
+            : owners.map((o) => `<div class="readout-row"><span class="readout-key">${o}</span><span class="readout-val">Handle(Mesh#0)</span></div>`).join("")}
+        `;
+        logBox.innerHTML = logs.slice(-5).map((l) => `<div>› ${l}</div>`).join("");
+      }
+
+      document.getElementById("btnSpawnCircle").addEventListener("click", () => {
+        nextId += 1;
+        const name = `E${nextId + 1} (Circle)`;
+        if (!assetAlive) {
+          assetAlive = true;
+          logs.push(`Re-allocated Mesh#0 in Assets&lt;Mesh&gt; and gave <b>${name}</b> Handle#0 (refs = 1).`);
+        } else {
+          logs.push(`Cloned Handle(Mesh#0) onto <b>${name}</b> — 0 bytes of mesh data copied! (refs = ${owners.length + 1})`);
+        }
+        owners.push(name);
+        render();
+      });
+
+      document.getElementById("btnDespawnCircle").addEventListener("click", () => {
+        if (owners.length === 0) return;
+        const gone = owners.pop();
+        if (owners.length === 0) {
+          assetAlive = false;
+          logs.push(`Despawned <b>${gone}</b> → refcount hit 0 → Bevy automatically freed Mesh#0 from GPU memory!`);
+        } else {
+          logs.push(`Despawned <b>${gone}</b> → refcount dropped to ${owners.length}; Mesh#0 stays alive for remaining entities.`);
+        }
+        render();
+      });
+
+      render();
+    })();
+  </script>
+</body>
+</html>

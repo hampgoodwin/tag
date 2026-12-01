@@ -4,10 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Build 2D Tag in Bevy 0.20 — Interactive Course Hub</title>
-  <link rel="stylesheet" href="styles.css" />
-  <script src="lesson.js" defer></script>
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <script src="../assets/lesson.js" defer></script>
 </head>
-<body>
+<body data-course-id="tag-game">
   <header class="topbar">
     <a class="brand" href="index.html">
       <span class="brand-badge">TAG</span>
@@ -17,6 +17,7 @@
       </div>
     </a>
     <nav class="nav-pills" aria-label="Lessons">
+      <a class="nav-pill" href="../index.html">← Docs</a>
       <a class="nav-pill active" href="index.html">Hub</a>
       <a class="nav-pill" data-lesson-pill="01" href="01-arena-and-camera.html">01</a>
       <a class="nav-pill" data-lesson-pill="02" href="02-player-movement-and-timestep.html">02</a>
@@ -54,6 +55,13 @@
       <div class="progress-bar-track">
         <div class="progress-bar-fill" id="courseProgressFill"></div>
       </div>
+    </div>
+
+    <div class="callout callout-physics">
+      <div class="callout-title">Companion Course: Bevy 0.20 Core Concepts</div>
+      <p>
+        Want a deeper mental model of Archetypes, Queries, Change Detection, Schedules, Observers, Relationships, or Assets as you build Tag? Check out the 6-part <a href="../bevy-core/index.html"><strong>Bevy 0.20 Core Concepts</strong></a> course!
+      </p>
     </div>
 
     <section>

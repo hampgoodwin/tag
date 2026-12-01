@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Core 05: Transforms, Hierarchies &amp; Custom Relationships — Bevy 0.20 Core Concepts</title>
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <script src="../assets/lesson.js" defer></script>
+</head>
+<body data-course-id="bevy-core" data-lesson-id="05">
+  <header class="topbar">
+    <a class="brand" href="index.html">
+      <span class="brand-badge brand-badge-blue">C05</span>
+      <div class="brand-text">
+        <h1>Hierarchies &amp; Relationships</h1>
+        <p>Lesson 05 of 06 — Bevy 0.20 Core Concepts</p>
+      </div>
+    </a>
+    <nav class="nav-pills" aria-label="Lessons">
+      <a class="nav-pill" href="../index.html">← Docs</a>
+      <a class="nav-pill" href="index.html">Hub</a>
+      <a class="nav-pill" data-lesson-pill="01" href="01-ecs-and-world.html">01</a>
+      <a class="nav-pill" data-lesson-pill="02" href="02-queries-and-change-detection.html">02</a>
+      <a class="nav-pill" data-lesson-pill="03" href="03-schedules-commands-and-ordering.html">03</a>
+      <a class="nav-pill" data-lesson-pill="04" href="04-messages-events-and-observers.html">04</a>
+      <a class="nav-pill active" data-lesson-pill="05" href="05-hierarchies-and-relationships.html">05</a>
+      <a class="nav-pill" data-lesson-pill="06" href="06-plugins-states-and-assets.html">06</a>
+    </nav>
+    <div class="topbar-actions">
+      <button class="btn" id="toggleSolutionsBtn" type="button">Expand Solutions</button>
+      <button class="btn btn-done" id="markDoneBtn" type="button">Mark Complete</button>
+      <button class="btn" id="themeToggle" type="button">Light theme</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="lesson-hero">
+      <div class="lesson-eyebrow">
+        <span class="pill pill-physics">Transform vs. GlobalTransform</span>
+        <span class="pill pill-bevy">ChildOf, Children &amp; children![]</span>
+        <span class="pill pill-rust">Custom #[relationship] Graphs</span>
+      </div>
+      <h2>Core 05: Transforms, Parent-Child Hierarchies &amp; Custom Relationships</h2>
+      <p class="lesson-lead">
+        Entities rarely live in complete isolation—a player carries a crown or weapon, a button holds a text label, and units belong to teams. Bevy 0.20 treats hierarchies and custom entity links as first-class, automatically synchronized <strong>ECS Relationships</strong>.
+      </p>
+    </div>
+
+    <div class="objectives-grid">
+      <div class="obj-card">
+        <h3 style="color: var(--blue);">Spatial Propagation</h3>
+        <ul>
+          <li><code>Transform</code> (local offset from parent) vs. <code>GlobalTransform</code> (world space)</li>
+          <li>How parent translation, rotation &amp; scale cascade to children in <code>PostUpdate</code></li>
+          <li>Reading world coordinates safely via <code>global_tf.translation()</code></li>
+        </ul>
+      </div>
+      <div class="obj-card">
+        <h3 style="color: var(--accent);">Built-in <code>ChildOf</code> Hierarchy</h3>
+        <ul>
+          <li><code>ChildOf(parent)</code> is the source of truth; <code>Children</code> is auto-maintained</li>
+          <li>Declarative spawning with <code>children![...]</code> vs. manual <code>ChildOf(root)</code></li>
+          <li>Automatic cascading despawn (<code>linked_spawn</code>)</li>
+        </ul>
+      </div>
+      <div class="obj-card">
+        <h3 style="color: var(--purple);">Custom Relationships (0.20)</h3>
+        <ul>
+          <li><code>#[relationship(relationship_target = ...)]</code></li>
+          <li><code>#[relationship_target(relationship = ...)]</code> with private collection field</li>
+          <li>Zero manual synchronization bugs when entities despawn or switch targets</li>
+        </ul>
+      </div>
+    </div>
+
+    <section>
+      <h2>1. Local <code>Transform</code> vs. World <code>GlobalTransform</code></h2>
+      <p>
+        Every spatial entity in Bevy actually carries <em>two</em> transform components:
+      </p>
+      <ul>
+        <li><strong><code>Transform</code> (Local Space — what YOU mutate):</strong> Position, rotation, and scale relative to the entity's parent (or relative to world origin <code>(0, 0)</code> if the entity has no parent).</li>
+        <li><strong><code>GlobalTransform</code> (World Space — computed by Bevy in <code>PostUpdate</code>):</strong> The final world-space matrix after combining every ancestor's <code>Transform</code>! Never mutate <code>GlobalTransform</code> directly—read <code>global_tf.translation()</code> when you need a child's true world position.</li>
+      </ul>
+
+      <!-- Interactive Local vs Global Transform Lab -->
+      <div class="lab-card">
+        <div class="lab-header">
+          <div class="lab-title">Interactive Lab: Parent Motion &amp; Child Transform Propagation</div>
+          <div class="lab-controls">
+            <label>Parent X: <input type="range" id="rngPx" min="-140" max="140" value="0" /></label>
+            <label>Parent Angle: <input type="range" id="rngAng" min="0" max="360" value="35" /></label>
+            <label>Child Local Offset: <input type="range" id="rngOff" min="24" max="75" value="44" /></label>
+          </div>
+        </div>
+        <div class="lab-body">
+          <div class="lab-canvas-wrap">
+            <canvas id="hierCanvas" width="520" height="280"></canvas>
+          </div>
+          <div class="lab-readout">
+            <div class="readout-row">
+              <span class="readout-key">Parent Transform:</span>
+              <span class="readout-val" id="roParTf">(0, 0) @ 35°</span>
+            </div>
+            <div class="readout-row">
+              <span class="readout-key">Child LOCAL Transform:</span>
+              <span class="readout-val" id="roChildLoc" style="color: var(--blue);">(0, 44) (unchanged!)</span>
+            </div>
+            <div class="readout-row">
+              <span class="readout-key">Child GLOBAL Transform:</span>
+              <span class="readout-val" id="roChildGlob" style="color: var(--amber);">(?, ?)</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <h3>Practical Example A: Attaching a Floating "IT" Crown via <code>ChildOf</code></h3>
+      <p>
+        Notice that you never need a system to copy the player's position onto the crown every frame—attaching <code>ChildOf(player)</code> lets Bevy's built-in transform propagation move (and despawn!) the crown automatically:
+      </p>
+<pre><code class="language-rust">use bevy::prelude::*;
+
+#[derive(Component)]
+pub struct CrownBadge;
+
+/// Spawns a player with an attached gold crown sitting 22 px above its center!
+fn spawn_player_with_crown(mut commands: Commands) {
+    commands.spawn((
+        Sprite::from_color(Color::srgb(0.30, 0.67, 0.97), Vec2::splat(28.0)),
+        Transform::from_xyz(0.0, 0.0, 2.0),
+        children![(
+            CrownBadge,
+            Sprite::from_color(Color::srgb(1.0, 0.85, 0.25), Vec2::new(14.0, 8.0)),
+            // Local offset relative to parent! Stays 22 px above parent wherever parent moves.
+            Transform::from_xyz(0.0, 22.0, 0.5),
+        )],
+    ));
+}
+
+/// Or attach/detach dynamically later on an existing entity:
+fn attach_crown(mut commands: Commands, carrier: Entity) {
+    commands.spawn((
+        ChildOf(carrier),
+        CrownBadge,
+        Sprite::from_color(Color::srgb(1.0, 0.85, 0.25), Vec2::new(14.0, 8.0)),
+        Transform::from_xyz(0.0, 22.0, 0.5),
+    ));
+}</code></pre>
+    </section>
+
+    <section>
+      <h2>2. First-Class Custom Relationships in Bevy 0.20</h2>
+      <p>
+        In older ECS engines, parent-child was a hard-coded special case, and if you wanted "Units belonging to a Team" or "Turrets locked onto a Target", you had to manually maintain <code>Vec&lt;Entity&gt;</code> lists and remember to clean up dead entities every time someone despawned.
+      </p>
+      <p>
+        In <strong>Bevy 0.20</strong>, <code>ChildOf</code> / <code>Children</code> is built on a general <strong>Relationship</strong> engine that you can use for <em>any</em> one-to-many or one-to-one graph!
+      </p>
+      <ul>
+        <li>The <strong><code>#[relationship(relationship_target = Target)]</code></strong> component holds a single <code>Entity</code> and is the <strong>source of truth</strong>.</li>
+        <li>The <strong><code>#[relationship_target(relationship = Source)]</code></strong> component holds a <strong>private</strong> <code>Vec&lt;Entity&gt;</code> (for 1-to-many) or single <code>Entity</code> (for 1-to-1). Bevy's internal component hooks automatically insert, update, and remove entries whenever a source entity is added, reassigned, or despawned!</li>
+        <li>Add <code>linked_spawn</code> on <code>relationship_target</code> if despawning the target should cascade-despawn all linked source entities (just like <code>Children</code> does!).</li>
+      </ul>
+
+      <h3>Practical Example B: Auto-Synced Teams (<code>TeamMemberOf</code> ↔ <code>TeamMembers</code>)</h3>
+<pre><code class="language-rust">use bevy::prelude::*;
+
+/// Source of truth: attached to each player/unit pointing at their Team entity.
+#[derive(Component)]
+#[relationship(relationship_target = TeamMembers)]
+pub struct TeamMemberOf(pub Entity);
+
+/// Automatically maintained by Bevy on the Team entity!
+/// Note: field MUST be private so external code can't desync the graph.
+#[derive(Component)]
+#[relationship_target(relationship = TeamMemberOf)]
+pub struct TeamMembers(Vec&lt;Entity&gt;);
+
+#[derive(Component)]
+pub struct TeamName(pub String);
+
+fn setup_teams(mut commands: Commands) {
+    let red_team = commands.spawn(TeamName("Red".into())).id();
+    let blue_team = commands.spawn(TeamName("Blue".into())).id();
+
+    // Inserting TeamMemberOf(red_team) AUTOMATICALLY inserts TeamMembers on `red_team`!
+    let scout = commands.spawn(TeamMemberOf(red_team)).id();
+    commands.spawn(TeamMemberOf(red_team));
+
+    // Switching teams later? Just overwrite the component — Bevy removes `scout` from
+    // `red_team`'s TeamMembers and adds it to `blue_team`'s TeamMembers automatically!
+    commands.entity(scout).insert(TeamMemberOf(blue_team));
+}
+
+fn print_rosters(teams: Query&lt;(&amp;TeamName, &amp;TeamMembers)&gt;) {
+    for (name, members) in &amp;teams {
+        println!("Team {} has {} members:", name.0, members.len());
+        for member_entity in members.iter() {
+            println!("  - {:?}", member_entity);
+        }
+    }
+}</code></pre>
+
+      <div class="callout callout-tag">
+        <div class="callout-title">How This Maps to Your Tag Game</div>
+        <p>
+          In <a href="../tag-game/06-hud-and-timer-ui.html">Tag Lesson 06</a> &amp; <a href="../tag-game/07-menus-pause-and-game-over.html">Tag Lesson 07</a>, <code>children![...]</code> and <code>ChildOf(root)</code> are how your HUD bar and Menu screens own their child buttons and labels—so putting <code>DespawnOnExit</code> on the single <code>root</code> entity automatically despawns the entire UI tree!
+        </p>
+      </div>
+    </section>
+
+    <section>
+      <h2>3. Guided Practice Challenge</h2>
+      <div class="step-card">
+        <div class="step-header">
+          <span class="step-num">Challenge</span>
+          <h3>Model a "Chasing / ChasedBy" Targeting Relationship</h3>
+        </div>
+        <ul class="api-list">
+          <li>Define a custom relationship pair: <code>Chasing(pub Entity)</code> (attached to a pursuer pointing at its prey) and <code>ChasedBy(Vec&lt;Entity&gt;)</code> (automatically maintained on the prey).</li>
+          <li>Should <code>ChasedBy</code> use <code>linked_spawn</code>? Think carefully: if the prey gets eliminated/despawned, should all pursuers also die—or just automatically lose their <code>Chasing</code> component?</li>
+          <li>Write a system <code>panic_if_chased</code> that queries <code>(&amp;ChasedBy, &amp;mut Sprite)</code> and tints any entity currently chased by <strong>2 or more</strong> pursuers bright yellow!</li>
+        </ul>
+
+        <details class="solution">
+          <summary>Challenge Reference Solution</summary>
+          <div class="solution-body">
+<pre><code class="language-rust">#[derive(Component)]
+#[relationship(relationship_target = ChasedBy)]
+pub struct Chasing(pub Entity);
+
+/// Do NOT put `linked_spawn` here! If the prey despawns, Bevy will automatically
+/// remove `Chasing` from each pursuer without killing the pursuers!
+#[derive(Component)]
+#[relationship_target(relationship = Chasing)]
+pub struct ChasedBy(Vec&lt;Entity&gt;);
+
+fn panic_if_chased(mut query: Query&lt;(&amp;ChasedBy, &amp;mut Sprite)&gt;) {
+    for (pursuers, mut sprite) in &amp;mut query {
+        if pursuers.len() &gt;= 2 {
+            sprite.color = Color::srgb(1.0, 0.90, 0.25);
+        }
+    }
+}</code></pre>
+            <div class="rust-notes">
+              <strong>Why Omit <code>linked_spawn</code> Here?</strong>
+              <ul>
+                <li>Without <code>linked_spawn</code>, despawning the target (prey) runs <code>RelationshipTarget</code>'s cleanup hook to gracefully <em>remove</em> <code>Chasing</code> from every pursuer. With <code>linked_spawn</code> (used by <code>Children</code>), despawning the parent despawns every child too!</li>
+              </ul>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <div class="checklist-card">
+        <h3>Self-Check Before Moving On</h3>
+        <label class="check-item">
+          <input type="checkbox" />
+          <span>I know why you mutate <code>Transform</code> (local) and read <code>GlobalTransform</code> (world).</span>
+        </label>
+        <label class="check-item">
+          <input type="checkbox" />
+          <span>I know why despawning a parent UI node with <code>DespawnOnExit</code> automatically cleans up all its children.</span>
+        </label>
+        <label class="check-item">
+          <input type="checkbox" />
+          <span>I can declare a custom Bevy 0.20 <code>#[relationship]</code> / <code>#[relationship_target]</code> pair and decide whether <code>linked_spawn</code> fits.</span>
+        </label>
+      </div>
+    </section>
+
+    <footer class="lesson-footer">
+      <a class="footer-nav-link" href="04-messages-events-and-observers.html">
+        <span>← Previous Lesson</span>
+        <strong>Core 04: Messages vs. Observers</strong>
+      </a>
+      <a class="footer-nav-link" href="06-plugins-states-and-assets.html" style="text-align: right;">
+        <span>Next Lesson →</span>
+        <strong>Core 06: Plugins, States &amp; Assets</strong>
+      </a>
+    </footer>
+  </main>
+
+  <script>
+    (function () {
+      const canvas = document.getElementById("hierCanvas");
+      if (!canvas) return;
+      const ctx = canvas.getContext("2d");
+      const rngPx = document.getElementById("rngPx");
+      const rngAng = document.getElementById("rngAng");
+      const rngOff = document.getElementById("rngOff");
+
+      function draw() {
+        const px = Number(rngPx.value);
+        const deg = Number(rngAng.value);
+        const rad = (deg * Math.PI) / 180;
+        const localY = Number(rngOff.value);
+
+        // Rotate local (0, localY) by +rad in Bevy (CCW in Y-up space):
+        // x' = x*cos - y*sin = -localY * sin(rad)
+        // y' = x*sin + y*cos =  localY * cos(rad)
+        const globX = px - localY * Math.sin(rad);
+        const globY = localY * Math.cos(rad);
+
+        const cw = canvas.width;
+        const ch = canvas.height;
+        const cx = cw / 2;
+        const cy = ch / 2;
+
+        ctx.clearRect(0, 0, cw, ch);
+        ctx.fillStyle = "#080b10";
+        ctx.fillRect(0, 0, cw, ch);
+
+        // World axes
+        ctx.strokeStyle = "rgba(139,148,158,0.22)";
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(0, cy); ctx.lineTo(cw, cy);
+        ctx.moveTo(cx, 0); ctx.lineTo(cx, ch);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        const scrPx = cx + px;
+        const scrPy = cy;
+        const scrCx = cx + globX;
+        const scrCy = cy - globY;
+
+        // Orbit circle
+        ctx.strokeStyle = "rgba(88,166,255,0.28)";
+        ctx.beginPath();
+        ctx.arc(scrPx, scrPy, localY, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Link arm
+        ctx.strokeStyle = "#f2cc60";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(scrPx, scrPy);
+        ctx.lineTo(scrCx, scrCy);
+        ctx.stroke();
+
+        // Rotated parent square
+        ctx.save();
+        ctx.translate(scrPx, scrPy);
+        ctx.rotate(-rad); // canvas Y is inverted vs Bevy Y-up
+        ctx.fillStyle = "rgba(77,171,247,0.35)";
+        ctx.strokeStyle = "#4dabf7";
+        ctx.lineWidth = 2;
+        ctx.fillRect(-18, -18, 36, 36);
+        ctx.strokeRect(-18, -18, 36, 36);
+        // Forward marker on parent local +Y
+        ctx.fillStyle = "#4dabf7";
+        ctx.fillRect(-3, -18, 6, 5);
+        ctx.restore();
+
+        // Child badge
+        ctx.save();
+        ctx.translate(scrCx, scrCy);
+        ctx.rotate(-rad);
+        ctx.fillStyle = "#f2cc60";
+        ctx.fillRect(-9, -6, 18, 12);
+        ctx.restore();
+
+        ctx.fillStyle = "#8b949e";
+        ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx.fillText("Parent", scrPx - 20, scrPy + 34);
+        ctx.fillStyle = "#f2cc60";
+        ctx.fillText("Child", scrCx + 12, scrCy + 4);
+
+        document.getElementById("roParTf").textContent = `(${px.toFixed(0)}, 0) @ ${deg}°`;
+        document.getElementById("roChildLoc").textContent = `(0, ${localY.toFixed(0)}) (constant!)`;
+        document.getElementById("roChildGlob").textContent = `(${globX.toFixed(1)}, ${globY.toFixed(1)})`;
+      }
+
+      [rngPx, rngAng, rngOff].forEach((el) => el.addEventListener("input", draw));
+      draw();
+    })();
+  </script>
+</body>
+</html>

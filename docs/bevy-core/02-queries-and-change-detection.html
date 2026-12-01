@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Core 02: Queries, Disjointness &amp; Change Detection — Bevy 0.20 Core Concepts</title>
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <script src="../assets/lesson.js" defer></script>
+</head>
+<body data-course-id="bevy-core" data-lesson-id="02">
+  <header class="topbar">
+    <a class="brand" href="index.html">
+      <span class="brand-badge brand-badge-blue">C02</span>
+      <div class="brand-text">
+        <h1>Queries &amp; Change Detection</h1>
+        <p>Lesson 02 of 06 — Bevy 0.20 Core Concepts</p>
+      </div>
+    </a>
+    <nav class="nav-pills" aria-label="Lessons">
+      <a class="nav-pill" href="../index.html">← Docs</a>
+      <a class="nav-pill" href="index.html">Hub</a>
+      <a class="nav-pill" data-lesson-pill="01" href="01-ecs-and-world.html">01</a>
+      <a class="nav-pill active" data-lesson-pill="02" href="02-queries-and-change-detection.html">02</a>
+      <a class="nav-pill" data-lesson-pill="03" href="03-schedules-commands-and-ordering.html">03</a>
+      <a class="nav-pill" data-lesson-pill="04" href="04-messages-events-and-observers.html">04</a>
+      <a class="nav-pill" data-lesson-pill="05" href="05-hierarchies-and-relationships.html">05</a>
+      <a class="nav-pill" data-lesson-pill="06" href="06-plugins-states-and-assets.html">06</a>
+    </nav>
+    <div class="topbar-actions">
+      <button class="btn" id="toggleSolutionsBtn" type="button">Expand Solutions</button>
+      <button class="btn btn-done" id="markDoneBtn" type="button">Mark Complete</button>
+      <button class="btn" id="themeToggle" type="button">Light theme</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="lesson-hero">
+      <div class="lesson-eyebrow">
+        <span class="pill pill-bevy">Query, Single &amp; ParamSet</span>
+        <span class="pill pill-physics">Added, Changed &amp; RemovedComponents</span>
+        <span class="pill pill-rust">Aliasing &amp; Disjoint Queries</span>
+      </div>
+      <h2>Core 02: Queries, Disjointness &amp; Reactive Change Detection</h2>
+      <p class="lesson-lead">
+        Queries are how systems view the <code>World</code>. Once you master query filters, Bevy 0.20's <code>Single</code> / <code>ParamSet</code> ergonomics, and built-in change detection ticks, you can write fast, reactive systems that never fight the borrow checker.
+      </p>
+    </div>
+
+    <div class="objectives-grid">
+      <div class="obj-card">
+        <h3 style="color: var(--blue);">Query Anatomy</h3>
+        <ul>
+          <li><code>Query&lt;Data, Filter&gt;</code> — separating what you <em>fetch</em> from how you <em>filter</em></li>
+          <li><code>Option&lt;&amp;T&gt;</code> vs. <code>Has&lt;T&gt;</code> vs. <code>With&lt;T&gt;</code></li>
+          <li><code>Single&lt;D, F&gt;</code>, <code>Option&lt;Single&lt;D, F&gt;&gt;</code> &amp; <code>Populated&lt;D, F&gt;</code></li>
+        </ul>
+      </div>
+      <div class="obj-card">
+        <h3 style="color: var(--accent);">Change Detection</h3>
+        <ul>
+          <li><code>Added&lt;T&gt;</code> — true only on the first run after insert</li>
+          <li><code>Changed&lt;T&gt;</code> — true on add OR any <code>&amp;mut T</code> deref!</li>
+          <li><code>RemovedComponents&lt;T&gt;</code> &amp; <code>Ref&lt;T&gt;::is_changed()</code></li>
+        </ul>
+      </div>
+      <div class="obj-card">
+        <h3 style="color: var(--purple);">Rust Borrow Safety</h3>
+        <ul>
+          <li>Why two conflicting <code>&amp;mut T</code> queries panic at startup</li>
+          <li>Proving disjointness with <code>Without&lt;U&gt;</code></li>
+          <li>Escaping overlap with <code>ParamSet</code> &amp; <code>iter_combinations_mut</code></li>
+        </ul>
+      </div>
+    </div>
+
+    <section>
+      <h2>1. Data Tuple vs. Filter Tuple (<code>Query&lt;D, F&gt;</code>)</h2>
+      <p>
+        A Bevy <code>Query&lt;D, F&gt;</code> takes two generic arguments:
+      </p>
+      <ul>
+        <li><strong><code>D</code> (Data — what you receive inside the loop):</strong> <code>Entity</code>, <code>&amp;T</code>, <code>&amp;mut T</code>, <code>Option&lt;&amp;T&gt;</code> (fetch if present, <code>None</code> otherwise), <code>Has&lt;T&gt;</code> (just a <code>bool</code> without reading fields), and <code>Ref&lt;T&gt;</code> (immutable reference + change-detection metadata).</li>
+        <li><strong><code>F</code> (Filter — which entities qualify):</strong> <code>With&lt;T&gt;</code>, <code>Without&lt;T&gt;</code>, <code>Or&lt;(F1, F2)&gt;</code>, <code>Added&lt;T&gt;</code>, and <code>Changed&lt;T&gt;</code>. Filters never add extra elements to your loop tuple!</li>
+      </ul>
+
+      <h3>Modern Bevy 0.20 Query Shortcuts: <code>Single</code> &amp; <code>Populated</code></h3>
+      <p>
+        When you know there is <strong>exactly one</strong> Player or Camera in the world, writing <code>for tf in &amp;query</code> obscures intent. Bevy 0.20 provides validated sibling parameters:
+      </p>
+<pre><code class="language-rust">/// Runs ONLY when exactly 1 entity matches `(With&lt;Player&gt;)`!
+/// Automatically skips cleanly (no panic!) if 0 or 2+ players exist.
+fn camera_follow_player(
+    player: Single&lt;&amp;Transform, With&lt;Player&gt;&gt;,
+    mut camera: Single&lt;&amp;mut Transform, (With&lt;Camera2d&gt;, Without&lt;Player&gt;)&gt;,
+) {
+    // Derefs straight to &amp;Transform and &amp;mut Transform — no loop needed!
+    camera.translation.x = player.translation.x;
+    camera.translation.y = player.translation.y;
+}
+
+/// Runs ONLY when at least 1 Enemy exists (`Populated` skips the whole system when empty!)
+fn tick_enemies(mut enemies: Populated&lt;&amp;mut Transform, With&lt;Enemy&gt;&gt;) {
+    for mut tf in &amp;mut enemies {
+        tf.translation.x += 1.0;
+    }
+}</code></pre>
+    </section>
+
+    <section>
+      <h2>2. Zero-Cost Change Detection: <code>Added</code>, <code>Changed</code> &amp; <code>RemovedComponents</code></h2>
+      <p>
+        Every component stored in Bevy's <code>World</code> tracks two tiny 32-bit tick stamps: <code>added_tick</code> and <code>changed_tick</code>.
+        Whenever any system borrows <code>&amp;mut T</code> and <strong>dereferences it mutably</strong> (e.g., <code>health.0 -= 10</code>), Bevy stamps <code>changed_tick = current_tick</code>!
+      </p>
+      <div class="callout callout-tip">
+        <div class="callout-title">Subtle Gotcha: Don't Mutably Deref Unless You Actually Change Data!</div>
+        <p>
+          If a system writes <code>health.0 = health.0;</code> every frame, Rust invokes <code>DerefMut</code>, which marks <code>Health</code> as <code>Changed</code> every single frame—defeating change detection!
+          Use <code>if health.0 != new_val { health.0 = new_val; }</code> or Bevy's built-in <code>health.set_if_neq(new_val)</code> (when <code>T: PartialEq</code>) to avoid false change flags.
+        </p>
+      </div>
+
+      <!-- Interactive Query & Change Detection Lab -->
+      <div class="lab-card">
+        <div class="lab-header">
+          <div class="lab-title">Interactive Lab: Query Filter &amp; Change-Detection Playground</div>
+          <div class="lab-controls">
+            <button class="btn btn-primary" id="btnNextTick" type="button">Advance Tick →</button>
+            <button class="btn" id="btnDamageE1" type="button">Mutate E1.Health</button>
+            <button class="btn" id="btnSpawnE4" type="button">Spawn / Despawn E4</button>
+          </div>
+        </div>
+        <div class="lab-body-wide">
+          <div class="chip-row" id="qChips">
+            <button class="chip active" data-q="with_health" type="button">With&lt;Health&gt;</button>
+            <button class="chip" data-q="without_player" type="button">Without&lt;Player&gt;</button>
+            <button class="chip" data-q="changed_health" type="button">Changed&lt;Health&gt;</button>
+            <button class="chip" data-q="added_health" type="button">Added&lt;Health&gt;</button>
+          </div>
+          <div id="qTableWrap"></div>
+          <div class="lab-readout" id="qSummary"></div>
+        </div>
+      </div>
+
+      <h3>Practical Example: Reactive Health Bar &amp; Poison Visuals</h3>
+      <p>
+        Instead of recomputing colors for 500 enemies 60 times a second, react <strong>only</strong> to entities whose <code>Health</code> changed, or who just gained/lost <code>Poisoned</code>:
+      </p>
+<pre><code class="language-rust">#[derive(Component, PartialEq)]
+pub struct Health(pub i32);
+
+#[derive(Component)]
+pub struct Poisoned;
+
+/// Runs ONLY on entities whose Health was added or mutated since last run!
+fn flash_on_health_change(
+    mut query: Query&lt;(&amp;Health, &amp;mut Sprite), Changed&lt;Health&gt;&gt;,
+) {
+    for (health, mut sprite) in &amp;mut query {
+        if health.0 &lt;= 20 {
+            sprite.color = Color::srgb(0.95, 0.25, 0.25); // Low-HP red
+        }
+    }
+}
+
+/// Reacts the tick `Poisoned` is added OR removed!
+fn sync_poison_tint(
+    mut newly_poisoned: Query&lt;&amp;mut Sprite, Added&lt;Poisoned&gt;&gt;,
+    mut cured: RemovedComponents&lt;Poisoned&gt;,
+    mut all_sprites: Query&lt;&amp;mut Sprite, Without&lt;Poisoned&gt;&gt;,
+) {
+    for mut sprite in &amp;mut newly_poisoned {
+        sprite.color = Color::srgb(0.45, 0.90, 0.30); // Toxic green
+    }
+    for entity in cured.read() {
+        if let Ok(mut sprite) = all_sprites.get_mut(entity) {
+            sprite.color = Color::WHITE;
+        }
+    }
+}</code></pre>
+    </section>
+
+    <section>
+      <h2>3. Solving Query Borrow Conflicts: <code>Without</code> vs. <code>ParamSet</code></h2>
+      <p>
+        If a single system takes two queries that could both return <code>&amp;mut Transform</code> for the same entity, Bevy will panic on startup to uphold Rust's <em>no aliasing mutable references</em> law. You have three clean escape hatches:
+      </p>
+      <ol>
+        <li><strong>Prove disjointness with <code>Without&lt;T&gt;</code></strong> (best when sets never overlap, like <code>With&lt;Player&gt;</code> vs. <code>Without&lt;Player&gt;</code>).</li>
+        <li><strong>Use <code>iter_combinations_mut().fetch_next()</code></strong> when comparing pairs inside a <em>single</em> query (like AABB collisions in <a href="../tag-game/03-npcs-and-2d-collisions.html">Tag Lesson 03</a>!).</li>
+        <li><strong>Use <code>ParamSet&lt;(Q0, Q1)&gt;</code></strong> when two queries genuinely overlap, allowing you to access <code>set.p0()</code> and <code>set.p1()</code> one at a time sequentially!</li>
+      </ol>
+<pre><code class="language-rust">/// Both queries touch `&amp;mut Transform` and could theoretically overlap,
+/// so `ParamSet` lets us access `.p0()` first, drop that borrow, then access `.p1()`!
+fn snap_and_jitter(
+    mut set: ParamSet&lt;(
+        Query&lt;&amp;mut Transform, With&lt;Player&gt;&gt;,
+        Query&lt;&amp;mut Transform, With&lt;Character&gt;&gt;,
+    )&gt;,
+) {
+    for mut player_tf in set.p0().iter_mut() {
+        player_tf.translation.x = player_tf.translation.x.round();
+    }
+    for mut char_tf in set.p1().iter_mut() {
+        char_tf.translation.z = 2.0;
+    }
+}</code></pre>
+
+      <div class="callout callout-tag">
+        <div class="callout-title">How This Maps to Your Tag Game</div>
+        <p>
+          In <a href="../tag-game/06-hud-and-timer-ui.html">Tag Lesson 06</a>, <code>update_hud</code> queried two <code>&amp;mut Text</code> nodes using <code>(With&lt;HudTimerText&gt;, Without&lt;HudSurvivorsText&gt;)</code> and <code>(With&lt;HudSurvivorsText&gt;, Without&lt;HudTimerText&gt;)</code>—disjointness in action! You could also optimize <code>sync_character_colors</code> using <code>Added&lt;IsIt&gt;</code> + <code>RemovedComponents&lt;IsIt&gt;</code> instead of rewriting every sprite's color every frame.
+        </p>
+      </div>
+    </section>
+
+    <section>
+      <h2>4. Guided Practice Challenge</h2>
+      <div class="step-card">
+        <div class="step-header">
+          <span class="step-num">Challenge</span>
+          <h3>Write a Zero-Polling <code>sync_shield_glow</code> System</h3>
+        </div>
+        <p>
+          Suppose entities have <code>Sprite</code> and can temporarily gain or lose a <code>Shield(pub f32)</code> component:
+        </p>
+        <ul class="api-list">
+          <li>When <code>Shield</code> is newly added or its value changes (<code>Changed&lt;Shield&gt;</code>), tint the entity's <code>Sprite</code> cyan (alpha proportional to shield strength clamped to <code>0.3..=1.0</code>).</li>
+          <li>When <code>Shield</code> is removed (<code>RemovedComponents&lt;Shield&gt;</code>), restore the entity's <code>Sprite</code> color back to <code>Color::WHITE</code>.</li>
+          <li>Make sure the two <code>&amp;mut Sprite</code> queries are provably disjoint!</li>
+        </ul>
+
+        <details class="solution">
+          <summary>Challenge Reference Solution</summary>
+          <div class="solution-body">
+<pre><code class="language-rust">#[derive(Component)]
+pub struct Shield(pub f32);
+
+fn sync_shield_glow(
+    mut shielded: Query&lt;(&amp;Shield, &amp;mut Sprite), Changed&lt;Shield&gt;&gt;,
+    mut removed: RemovedComponents&lt;Shield&gt;,
+    mut unshielded: Query&lt;&amp;mut Sprite, Without&lt;Shield&gt;&gt;,
+) {
+    for (shield, mut sprite) in &amp;mut shielded {
+        let strength = (shield.0 / 100.0).clamp(0.3, 1.0);
+        sprite.color = Color::srgba(0.3, 0.85, 1.0, strength);
+    }
+
+    for entity in removed.read() {
+        if let Ok(mut sprite) = unshielded.get_mut(entity) {
+            sprite.color = Color::WHITE;
+        }
+    }
+}</code></pre>
+            <div class="rust-notes">
+              <strong>Why Are These Two Queries Disjoint?</strong>
+              <ul>
+                <li><code>shielded</code> requires <code>&amp;Shield</code> (entity <em>must have</em> <code>Shield</code>), while <code>unshielded</code> filters <code>Without&lt;Shield&gt;</code> (entity <em>must not have</em> <code>Shield</code>)! Bevy proves zero overlap at startup.</li>
+                <li>Notice <code>if let Ok(mut sprite) = unshielded.get_mut(entity)</code> safely ignores entities that were despawned (despawning also triggers <code>RemovedComponents</code>!) or re-inserted <code>Shield</code> before the system ran.</li>
+              </ul>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <div class="checklist-card">
+        <h3>Self-Check Before Moving On</h3>
+        <label class="check-item">
+          <input type="checkbox" />
+          <span>I know the difference between fetching <code>Option&lt;&amp;T&gt;</code> / <code>Has&lt;T&gt;</code> in <code>D</code> vs. filtering <code>With&lt;T&gt;</code> in <code>F</code>.</span>
+        </label>
+        <label class="check-item">
+          <input type="checkbox" />
+          <span>I can explain why mutably dereferencing a component triggers <code>Changed&lt;T&gt;</code> even if the value didn't change.</span>
+        </label>
+        <label class="check-item">
+          <input type="checkbox" />
+          <span>I know when to solve query conflicts using <code>Without</code>, <code>ParamSet</code>, or <code>iter_combinations_mut</code>.</span>
+        </label>
+      </div>
+    </section>
+
+    <footer class="lesson-footer">
+      <a class="footer-nav-link" href="01-ecs-and-world.html">
+        <span>← Previous Lesson</span>
+        <strong>Core 01: ECS &amp; World</strong>
+      </a>
+      <a class="footer-nav-link" href="03-schedules-commands-and-ordering.html" style="text-align: right;">
+        <span>Next Lesson →</span>
+        <strong>Core 03: Schedules &amp; Commands</strong>
+      </a>
+    </footer>
+  </main>
+
+  <script>
+    (function () {
+      const chipsWrap = document.getElementById("qChips");
+      const tableWrap = document.getElementById("qTableWrap");
+      const summary = document.getElementById("qSummary");
+      if (!chipsWrap) return;
+
+      let tick = 1;
+      const FILTER_LABELS = {
+        with_health: "With&lt;Health&gt;",
+        without_player: "Without&lt;Player&gt;",
+        changed_health: "Changed&lt;Health&gt;",
+        added_health: "Added&lt;Health&gt;",
+      };
+      const filters = new Set(["with_health"]);
+      let entities = [
+        { id: "E1", name: "Hero", player: true, hp: 100, addedAt: 1, changedAt: 1 },
+        { id: "E2", name: "Goblin", player: false, hp: 30, addedAt: 1, changedAt: 1 },
+        { id: "E3", name: "Wall", player: false, hp: null, addedAt: 1, changedAt: 1 },
+      ];
+
+      function matches(e) {
+        if (filters.has("with_health") && e.hp === null) return false;
+        if (filters.has("without_player") && e.player) return false;
+        if (filters.has("changed_health") && (e.hp === null || e.changedAt !== tick)) return false;
+        if (filters.has("added_health") && (e.hp === null || e.addedAt !== tick)) return false;
+        return true;
+      }
+
+      function render() {
+        const matched = entities.filter(matches);
+        let html = `<table class="ref-table" style="margin:0;"><thead><tr><th>Entity</th><th>Components</th><th>added_tick</th><th>changed_tick</th><th>Matches Query?</th></tr></thead><tbody>`;
+        entities.forEach((e) => {
+          const ok = matches(e);
+          const comps = [e.player ? "Player" : null, e.hp !== null ? `Health(${e.hp})` : "Wall"].filter(Boolean).join(", ");
+          html += `<tr style="background:${ok ? "var(--green-soft)" : "transparent"};">
+            <td><strong>${e.id}</strong> (${e.name})</td>
+            <td><code>${comps}</code></td>
+            <td>t=${e.addedAt}</td>
+            <td>t=${e.changedAt}</td>
+            <td style="font-weight:700;color:${ok ? "var(--green)" : "var(--text-muted)"};">${ok ? "MATCH" : "filtered out"}</td>
+          </tr>`;
+        });
+        html += `</tbody></table>`;
+        tableWrap.innerHTML = html;
+
+        const filterStr = filters.size ? Array.from(filters).map((k) => FILTER_LABELS[k] || k).join(", ") : "()";
+        summary.innerHTML = `<div class="readout-row"><span class="readout-key">Current Tick:</span><span class="readout-val">t = ${tick}</span></div>
+          <div class="readout-row"><span class="readout-key">Active Filter Tuple:</span><span class="readout-val" style="color:var(--blue);">(${filterStr})</span></div>
+          <div class="readout-row"><span class="readout-key">Matched Entities:</span><span class="readout-val" style="color:var(--green);">${matched.map((m) => m.id).join(", ") || "none"}</span></div>`;
+      }
+
+      chipsWrap.addEventListener("click", (e) => {
+        const btn = e.target.closest("button[data-q]");
+        if (!btn) return;
+        const q = btn.getAttribute("data-q");
+        if (filters.has(q)) {
+          filters.delete(q);
+          btn.classList.remove("active");
+        } else {
+          filters.add(q);
+          btn.classList.add("active");
+        }
+        render();
+      });
+
+      document.getElementById("btnNextTick").addEventListener("click", () => {
+        tick += 1;
+        render();
+      });
+
+      document.getElementById("btnDamageE1").addEventListener("click", () => {
+        const hero = entities.find((e) => e.id === "E1");
+        if (hero) {
+          hero.hp = Math.max(0, hero.hp - 15);
+          hero.changedAt = tick;
+        }
+        render();
+      });
+
+      document.getElementById("btnSpawnE4").addEventListener("click", () => {
+        const idx = entities.findIndex((e) => e.id === "E4");
+        if (idx >= 0) {
+          entities.splice(idx, 1);
+        } else {
+          entities.push({ id: "E4", name: "Slime", player: false, hp: 20, addedAt: tick, changedAt: tick });
+        }
+        render();
+      });
+
+      render();
+    })();
+  </script>
+</body>
+</html>
